@@ -1,0 +1,327 @@
+/* ============================================================
+   page-detail.js — 路线详情页
+   地图 / 参数卡 / 海拔剖面（双向联动）/ 照片 / GPX / 导航
+   ============================================================ */
+(function (global) {
+  'use strict';
+  const WE = global.WE, util = WE.util, geo = WE.geo;
+
+  const diffLabel = { easy: '轻松', moderate: '适中', hard: '困难' };
+  let map = null, route = null, chart = null;
+
+  /* -------- 海拔剖面（色块区分陡缓段 + 地图联动） -------- */
+  function drawElevation(el, tipEl, r, onHover) {
+    const W = Math.max(el.clientWidth || 800, 320), H = 168;
+    const pad = { l: 42, r: 14, t: 14, b: 24 };
+    const pts = r.points, n = pts.length;
+    const cum = [0];
+    for (let i = 1; i < n; i++) cum.push(cum[i - 1] + geo.haversine(pts[i - 1], pts[i]));
+    const total = cum[n - 1] || 1;
+    const minE = r.elevationRange[0] - 20, maxE = r.elevationRange[1] + 20;
+    const X = i => pad.l + (cum[i] / total) * (W - pad.l - pad.r);
+    const Y = e => H - pad.b - ((e - minE) / (maxE - minE)) * (H - pad.t - pad.b);
+
+    let bands = '', segs = '', area = `M${X(0)} ${H - pad.b}`;
+    for (let i = 0; i < n; i++) {
+      const x = X(i), y = Y(pts[i][2]);
+      area += ` L${x.toFixed(1)} ${y.toFixed(1)}`;
+      if (i) {
+        const distKm = (cum[i] - cum[i - 1]) / 1000;
+        const slope = distKm > 0 ? (pts[i][2] - pts[i - 1][2]) / distKm : 0;
+        const up = slope > 0 ? slope : 0;
+        const color = up > 220 ? '#e2584e' : up > 110 ? '#ed8b3c' : up > 40 ? '#7bb45e' : '#4db894';
+        bands += `<rect x="${X(i - 1).toFixed(1)}" y="${pad.t}" width="${Math.max(1, x - X(i - 1)).toFixed(1)}" height="${H - pad.t - pad.b}" fill="${color}" opacity=".10"/>`;
+        segs += `<line x1="${X(i - 1).toFixed(1)}" y1="${Y(pts[i - 1][2]).toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>`;
+      }
+    }
+    area += ` L${X(n - 1)} ${H - pad.b} Z`;
+
+    const grid = [0, .25, .5, .75, 1].map(f => {
+      const e = minE + (maxE - minE) * f, y = Y(e);
+      return `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="#e8eeea" stroke-width="1"/>
+              <text x="${pad.l - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="#9daaa3">${Math.round(e)}</text>`;
+    }).join('');
+
+    el.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    el.style.height = H + 'px';
+    el.innerHTML = `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>
+      ${bands}${grid}
+      <path d="${area}" fill="#2e9e7b" opacity=".09"/>
+      ${segs}
+      <path d="M${X(0)} ${H - pad.b} L${X(n - 1)} ${H - pad.b}" stroke="#d8e2db" stroke-width="1"/>
+      <line id="elevCursor" x1="0" y1="${pad.t}" x2="0" y2="${H - pad.b}" stroke="#17241f" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>
+      <circle id="elevDot" cx="0" cy="0" r="5" fill="#e2584e" stroke="#fff" stroke-width="2" opacity="0"/>`;
+
+    const cursor = el.querySelector('#elevCursor'), dot = el.querySelector('#elevDot');
+    function move(clientX) {
+      const box = el.getBoundingClientRect();
+      const sx = (clientX - box.left) / box.width * W;
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < n; i++) { const d = Math.abs(X(i) - sx); if (d < bd) { bd = d; best = i; } }
+      const x = X(best), y = Y(pts[best][2]);
+      cursor.setAttribute('x1', x); cursor.setAttribute('x2', x); cursor.setAttribute('opacity', '1');
+      dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('opacity', '1');
+      const km = (cum[best] / 1000).toFixed(1);
+      const prevE = best ? pts[best - 1][2] : pts[0][2];
+      const dkm = best ? (cum[best] - cum[best - 1]) / 1000 : 1;
+      const slope = dkm > 0 ? Math.round((pts[best][2] - prevE) / dkm) : 0;
+      tipEl.innerHTML = `<b>${km} km</b> · 海拔 <b>${Math.round(pts[best][2])} m</b><br/>坡度 ${slope > 0 ? '+' : ''}${slope} m/km`;
+      tipEl.style.left = util.clamp(x / W * 100, 12, 88) + '%';
+      tipEl.style.top = (y / H * 100) + '%';
+      tipEl.classList.add('show');
+      onHover(best);
+    }
+    function leave() {
+      cursor.setAttribute('opacity', '0'); dot.setAttribute('opacity', '0');
+      tipEl.classList.remove('show'); onHover(null);
+    }
+    el.addEventListener('mousemove', e => move(e.clientX));
+    el.addEventListener('mouseleave', leave);
+    el.addEventListener('touchstart', e => move(e.touches[0].clientX), { passive: true });
+    el.addEventListener('touchmove', e => move(e.touches[0].clientX), { passive: true });
+    el.addEventListener('touchend', leave);
+
+    chart = { moveTo(index) {
+      const x = X(index), y = Y(pts[index][2]);
+      move(el.getBoundingClientRect().left + x / W * el.getBoundingClientRect().width);
+    } };
+  }
+
+  function miniSpark(r) {
+    const e = r.elevation, n = e.length, W = 140, H = 30;
+    let d = '';
+    for (let i = 0; i < n; i += 4) d += (i ? ' L' : 'M') + (i / (n - 1) * W).toFixed(1) + ' ' + (H - (e[i] - r.elevationRange[0]) / (r.elevationRange[1] - r.elevationRange[0] + 1) * H).toFixed(1);
+    return `<svg class="spark" viewBox="0 0 ${W} ${H}" style="width:100%;height:30px"><path d="${d}" fill="none" stroke="#2e9e7b" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  }
+
+  function waypoints(r) {
+    if (r.source !== 'demo') return [
+      { name: '线路首点', sub: r.location, idx: 0, ico: 'flag' },
+      { name: '线路末点', sub: r.location, idx: r.points.length - 1, ico: 'flag' }
+    ];
+    let maxI = 0; r.elevation.forEach((e, i) => { if (e > r.elevation[maxI]) maxI = i; });
+    const n = r.points.length;
+    return [
+      { name: '起点', sub: r.location, idx: 0, ico: 'flag' },
+      { name: '水源补给点', sub: `约 ${(r.distance * .28).toFixed(1)} km 处`, idx: Math.floor(n * .28), ico: 'pin' },
+      { name: '最高点 / 峰顶', sub: `${Math.round(r.elevation[maxI])} m`, idx: maxI, ico: 'up' },
+      { name: '观景平台', sub: `约 ${(r.distance * .72).toFixed(1)} km 处`, idx: Math.floor(n * .72), ico: 'camera' },
+      { name: '终点 / 下撤点', sub: r.city, idx: n - 1, ico: 'flag' }
+    ];
+  }
+
+  WE.pages = WE.pages || {};
+  WE.pages.detail = function (params) {
+    const r = WE.data.getById(params.id);
+    if (!r) {
+      util.$('#app').innerHTML = `<div class="page my-page"><div class="empty-state"><h2>找不到这条路线</h2><a class="btn btn-primary" href="#/search">返回路线库</a></div></div>`;
+      return;
+    }
+    route = r;
+    const app = util.$('#app');
+    const wp = waypoints(r);
+    const official = r.source === 'afcd';
+    const fileBase = official ? new URL('../tracks/afcd/' + r.fileKey,
+      document.querySelector('script[src$="/js/data.js"]').src).href : '';
+    let sourceUrl = '';
+    try {
+      const parsedSourceUrl = new URL(r.sourceUrl || '');
+      if (parsedSourceUrl.protocol === 'https:' && (parsedSourceUrl.hostname === '2bulu.com' || parsedSourceUrl.hostname.endsWith('.2bulu.com'))) sourceUrl = parsedSourceUrl.href;
+    } catch { /* Ignore invalid or non-2bulu source links. */ }
+    const saved = WE.storage.favoriteIds().includes(r.id);
+    const hasElevation = !!r.elevationRange;
+    const gcjStart = geo.wgs2gcj(r.points[0][0], r.points[0][1]);
+    const gcjEnd = geo.wgs2gcj(r.points[r.points.length - 1][0], r.points[r.points.length - 1][1]);
+
+    app.innerHTML = `<div class="page detail-page">
+      <div class="detail-hero">
+        <div class="detail-hero-inner">
+          <div class="crumb"><a href="#/search">路线库</a>${WE.icon('chevron', 12)}<span>${util.esc(r.province)}</span>${WE.icon('chevron', 12)}<span>${util.esc(r.city)}</span></div>
+          <div class="detail-title-row">
+            <div>
+              <h1 class="detail-title">${util.esc(r.name)}</h1>
+              <div class="detail-sub">
+                ${r.rating == null ? '' : `<span>${WE.icon('star', 14)} <b>${r.rating}</b> (${r.reviews} 人评价)</span>`}
+                <span>${WE.icon('pin', 14)} ${util.esc(r.location)}</span>
+                <span>${WE.icon('route', 14)} ${!r.shape ? util.esc(r.tags[0]) : r.shape === 'loop' ? '环线' : r.shape === 'point' ? '单程穿越' : '往返线'}</span>
+                <span class="badge badge-outline" style="background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);color:#fff">${official ? '渔护署公开步道' : r.source === 'demo' ? '模拟轨迹 · 交互演示' : '导入轨迹'} · WGS-84</span>
+              </div>
+            </div>
+            <div class="detail-hero-actions">
+              <button class="btn btn-ghost ${saved ? 'btn-soft' : ''}" id="btnFav" aria-pressed="${saved}">${WE.icon('heart', 16)} ${saved ? '已收藏' : '收藏'}</button>
+              <button class="btn btn-ghost" id="btnShareHero">${WE.icon('share', 16)} 分享</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-grid">
+        <div class="detail-main">
+          <!-- 地图 -->
+          <section class="panel">
+            <div class="panel-head"><div><div class="eyebrow">MAP</div><h2 class="h2" style="margin-top:4px">路线地图</h2></div><span class="badge badge-green">${r.source === 'demo' ? '模拟轨迹' : '可下载轨迹'}</span></div>
+            <div class="detail-map-wrap" style="margin-top:14px">
+              <div class="map-canvas" id="detailMap"></div>
+              <div class="map-legend" ${r.surfaceTypes.length ? '' : 'hidden'}>
+                <div class="legend-title">路面类型 · komoot 分层</div>
+                <div class="legend-items">${Object.keys(WE.SURFACES).filter(t => r.surfaceTypes.indexOf(t) >= 0).map(t => `<span class="legend-item"><i class="legend-swatch" style="background:${WE.SURFACES[t]}"></i>${t}</span>`).join('')}</div>
+              </div>
+              <div class="map-zoom-hint">滚动缩放 · 拖动查看</div>
+            </div>
+          </section>
+
+          ${hasElevation ? `
+          <section class="panel">
+            <div class="panel-head"><div><div class="eyebrow">ELEVATION</div><h2 class="h2" style="margin-top:4px">海拔剖面</h2></div><div class="tiny muted">划到曲线任意点，地图同步高亮</div></div>
+            <div class="panel-body">
+              <div class="elev-chart-wrap">
+                <svg class="elev-chart" id="elevChart" role="img" aria-label="海拔剖面图"></svg>
+                <div class="elev-tip" id="elevTip"></div>
+              </div>
+              <div class="elev-summary">
+                <div>最高点<b>${Math.round(r.elevationRange[1])} m</b></div>
+                <div>最低点<b>${Math.round(r.elevationRange[0])} m</b></div>
+                <div>累计爬升<b>${r.gain} m</b></div>
+                <div>总里程<b>${r.distance} km</b></div>
+              </div>
+            </div>
+          </section>
+
+          ` : ''}
+          ${r.photos?.length ? `
+          <section class="panel">
+            <div class="panel-head"><div><div class="eyebrow">GALLERY</div><h2 class="h2" style="margin-top:4px">沿途照片</h2></div></div>
+            <div class="panel-body"><div class="photo-strip">${r.photos.map(p => `<div class="photo-tile">${p.svg}<div class="cap">${util.esc(p.caption)}</div></div>`).join('')}</div></div>
+          </section>
+
+          ` : ''}
+          <section class="panel">
+            <div class="panel-body">
+              <div class="eyebrow">OVERVIEW</div>
+              <h2 class="h2" style="margin:6px 0 12px">路线介绍</h2>
+              <div class="section-text"><p>${util.esc(r.desc)}</p></div>
+              <div class="feature-list">
+                ${(r.highlights || []).map(h => `<div class="feature-item"><span class="feature-ico">${WE.icon('info', 14)}</span><span>${util.esc(h)}</span></div>`).join('')}
+              </div>
+              <div class="tag-row">${r.tags.map(t => `<span class="badge badge-green"># ${util.esc(t)}</span>`).join('')}</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 右侧参数卡 -->
+        <aside class="detail-side">
+          <section class="panel">
+            <div class="panel-body">
+              <div class="stat-grid">
+                <div class="stat-cell"><div class="stat-label">距离</div><div class="stat-value mono-num">${r.distance}<small>km</small></div>${hasElevation ? miniSpark(r) : ''}</div>
+                <div class="stat-cell"><div class="stat-label">累计爬升</div><div class="stat-value mono-num">${r.gain == null ? '未提供' : r.gain + '<small>m</small>'}</div><div class="difficulty-bar">${[0,1,2,3,4].map(i => `<i class="${i < (r.difficulty === 'unknown' ? 0 : r.difficulty === 'easy' ? 2 : r.difficulty === 'moderate' ? 3 : 5) ? 'on' : ''}"></i>`).join('')}</div></div>
+                <div class="stat-cell"><div class="stat-label">预计耗时</div><div class="stat-value mono-num">${r.duration == null ? '未提供' : util.fmtH(r.duration)}</div></div>
+                <div class="stat-cell"><div class="stat-label">难度</div><div class="stat-value" style="font-size:18px;color:${r.difficulty === 'unknown' ? 'var(--ink-500)' : r.difficulty === 'hard' ? 'var(--red-500)' : r.difficulty === 'easy' ? 'var(--green-600)' : 'var(--blue-500)'}">${util.esc(r.grade || diffLabel[r.difficulty])}</div></div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:9px;margin-top:16px">
+                <button class="btn btn-orange btn-lg btn-block" id="btnNavigate">${WE.icon('navigate', 18)} 在地图中查看起点</button>
+                <button class="btn btn-primary btn-block" id="btnFollow">${WE.icon('route', 17)} 存入我的轨迹</button>
+                <div style="display:flex;gap:9px">
+                  ${official ? `<a class="btn btn-ghost" style="flex:1" href="${fileBase}.gpx" download>下载 GPX</a>
+                  <a class="btn btn-ghost" style="flex:1" href="${fileBase}.kml" download>下载 KML</a>` : `<button class="btn btn-ghost" style="flex:1" id="btnGpx">${WE.icon('download', 16)} 下载 GPX</button>`}
+                  ${official ? '' : `<button class="btn btn-ghost" style="flex:1" id="btnKml">${WE.icon('download', 16)} 下载 KML</button>`}
+                  <button class="btn btn-ghost" style="flex:1" id="btnOffline">${WE.icon('layers', 16)} GeoJSON</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-body">
+              <div class="eyebrow">WAYPOINTS</div><h3 class="h3" style="margin:5px 0 10px">沿途节点</h3>
+              <div id="waypointList">
+                ${wp.map((w, i) => `<button class="check-row" data-wp="${w.idx}" style="width:100%;text-align:left;border-radius:8px;padding:8px 6px">
+                  <span class="feature-ico">${WE.icon(w.ico, 14)}</span>
+                  <span style="flex:1"><b style="font-size:12.5px">${w.name}</b><br/><span class="tiny muted">${w.sub}</span></span>
+                </button>`).join('')}
+              </div>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-body">
+              <div class="eyebrow">DATA NOTE</div><h3 class="h3" style="margin:5px 0 8px">坐标与授权</h3>
+              <p class="tiny muted" style="line-height:1.7;margin:0">原始轨迹以 <b>WGS-84</b> 存储，叠加快照前转换为 <b>GCJ-02</b>。导出 GPX 保持 WGS-84，可直接导入 GPS 设备。</p>
+              ${official ? `<p class="tiny">${util.esc(r.credit)} <a href="https://portal.csdi.gov.hk/geoportal/?datasetId=afcd_rcd_1665568199103_4360">原始数据</a> · <a href="https://portal.csdi.gov.hk/csdi-webpage/doc/TNC">使用条款</a>。此图层提供平面线路，未提供海拔和爬升。</p>` : r.credit ? `<p class="tiny">${util.esc(r.credit)}${sourceUrl ? ` · <a href="${util.esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">来源页面</a>` : ''}</p>` : ''}
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>`;
+
+    map = WE.map.create(util.$('#detailMap'), { center: [r.points[0][0], r.points[0][1]], zoom: 12 });
+    map.setTracks([{ points: r.points, surfaces: r.surfaces, width: 6 }]);
+    map.focus(r.points);
+
+    if (hasElevation) drawElevation(util.$('#elevChart'), util.$('#elevTip'), r, idx => {
+      if (idx == null) map.clearHighlight(); else map.highlight(r.points, idx);
+    });
+
+    util.$$('[data-wp]').forEach(b => b.addEventListener('click', () => {
+      const idx = +b.dataset.wp;
+      if (chart) chart.moveTo(idx); else map.highlight(r.points, idx);
+      WE.toast('已定位到沿途节点');
+    }));
+
+    util.$('#btnGpx')?.addEventListener('click', () => {
+      util.download(geo.buildGPX(r.points, r.name, `${r.source === 'demo' ? '模拟轨迹，仅作演示。' : ''}${r.location} · ${r.distance}km / 爬升${r.gain}m`), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.gpx', 'application/gpx+xml');
+      WE.toast('GPX 已导出（WGS-84 坐标）');
+    });
+    util.$('#btnKml')?.addEventListener('click', () => {
+      util.download(geo.buildKML(r.points, r.name, `${r.location} · ${r.distance}km / 爬升${r.gain == null ? '未提供' : r.gain + 'm'}`), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.kml', 'application/vnd.google-earth.kml+xml');
+      WE.toast('KML 已导出（WGS-84 坐标）');
+    });
+    util.$('#btnOffline').addEventListener('click', () => {
+      const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: r.name, credit: r.credit, source: r.source, sourceUrl: r.sourceUrl, distance: r.distance, gain: r.gain, crs: 'WGS-84' }, geometry: { type: 'LineString', coordinates: r.points } }] };
+      util.download(JSON.stringify(fc), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '_offline.geojson', 'application/geo+json');
+      WE.toast('离线数据包已生成（GeoJSON）');
+    });
+    util.$('#btnFollow').addEventListener('click', () => {
+      const list = WE.storage.read();
+      if (!list.some(t => t.id === r.id)) {
+        WE.storage.add({ id: r.id, name: r.name + ' · 我的副本', city: r.city, distance: r.distance, gain: r.gain, points: r.points, surfaces: r.surfaces, credit: r.credit || (r.source === 'demo' ? '模拟轨迹，仅作演示。' : undefined), date: Date.now(), source: 'follow' });
+      }
+      WE.toast('已存入「我的轨迹」');
+      setTimeout(() => { location.hash = '#/my-tracks'; }, 600);
+    });
+    util.$('#btnNavigate').addEventListener('click', () => {
+      WE.modal({
+        title: '在地图中查看起点',
+        body: `<div class="section-text" style="font-size:13px">
+          <p>这条轨迹包含 <b>${r.points.length}</b> 个航点。将下方坐标粘贴到腾讯地图或高德地图，可查看对应位置。</p>
+          <div class="stat-grid" style="margin-top:12px">
+            <div class="stat-cell"><div class="stat-label">起点 · GCJ-02</div><div class="tiny mono-num" style="font-weight:700">${gcjStart[1].toFixed(6)}, ${gcjStart[0].toFixed(6)}</div></div>
+            <div class="stat-cell"><div class="stat-label">终点 · GCJ-02</div><div class="tiny mono-num" style="font-weight:700">${gcjEnd[1].toFixed(6)}, ${gcjEnd[0].toFixed(6)}</div></div>
+          </div>
+          <p class="tiny muted" style="margin-top:12px">原始轨迹保持 WGS-84，仅在展示与唤起地图时转换为 GCJ-02，避免位置偏移。</p>
+        </div>`,
+        foot: `<button class="btn btn-ghost" data-close>取消</button><a class="btn btn-primary" target="_blank" rel="noopener" href="https://map.qq.com/?c=${gcjStart[1].toFixed(6)},${gcjStart[0].toFixed(6)}&z=15">打开腾讯地图</a>`
+      });
+    });
+    util.$('#btnFav').addEventListener('click', e => {
+      try {
+        const active = WE.storage.toggleFavorite(r.id);
+        e.currentTarget.classList.toggle('btn-soft', active);
+        e.currentTarget.setAttribute('aria-pressed', active);
+        e.currentTarget.innerHTML = WE.icon('heart', 16) + (active ? ' 已收藏' : ' 收藏');
+      } catch { WE.toast('收藏未保存，浏览器存储不可用'); }
+    });
+    util.$('#btnShareHero').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        WE.toast('已复制这条路线的链接');
+      } catch {
+        WE.modal({ title: '分享这条路线', body: `<input class="field-input" readonly value="${util.esc(location.href)}" aria-label="路线链接"/>`,
+          onMount(root) { root.querySelector('input').select(); } });
+      }
+    });
+
+    return function destroy() { if (map) { map.destroy(); map = null; } chart = null; };
+  };
+
+})(window);

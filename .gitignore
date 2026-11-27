@@ -1,0 +1,24 @@
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# WorkBuddy local memory and task state
+.workbuddy/
+
+# Private route import files and generated converter output
+tools/kml-input/*
+!tools/kml-input/README.md
+tools/kml-output/
+
+# Local tooling output
+node_modules/
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>行迹 WalkEarth · 找到有人走过的路</title>
+  <meta name="description" content="行迹 WalkEarth —— 中文徒步轨迹平台。地图、数据与动作同屏，发现路线、跟随轨迹、记录分享。" />
+
+  <link rel="icon" type="image/png" href="/assets/walkearth-logo.png?v=20261126" />
+  <link rel="apple-touch-icon" href="/assets/walkearth-logo.png?v=20261126" />
+  <link rel="stylesheet" href="/assets/css/app.css" />
+  <script src="https://map.qq.com/api/gljs?v=1.exp&key=TUSBZ-7RELG-FATQK-QFSZW-7BYLZ-WPBDZ"></script>
+</head>
+<body>
+  <!-- ============ 顶部导航 ============ -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/search" aria-label="行迹首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" width="34" height="34">
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2E9E7B"/>
+                <stop offset="1" stop-color="#0E6B52"/>
+              </linearGradient>
+            </defs>
+            <rect x="1" y="1" width="38" height="38" rx="11" fill="url(#brandGrad)"/>
+            <path d="M7 28 L15.5 14 L21 22 L25.5 16 L33 28 Z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="M11 28 L15.5 20.5 L19 26" fill="none" stroke="#BFF0DC" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+            <circle cx="27" cy="11.5" r="2.6" fill="#FFD48A"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>行迹</strong><span class="brand-en">WalkEarth</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" id="mainNav" aria-label="主导航">
+        <a href="#/search" data-route="search">发现路线</a>
+        <a href="#/workbench" data-route="workbench">地图工作台</a>
+        <a href="#/my-tracks" data-route="my">我的轨迹</a>
+        <a href="#/share" data-route="share">行程故事</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btnSearchTop" type="button" aria-label="搜索">
+          <svg viewBox="0 0 24 24" width="19" height="19"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button class="avatar-btn" id="btnAvatar" type="button" aria-label="个人中心">徒</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ 页面容器 ============ -->
+  <main id="app" class="app-shell" aria-live="polite"></main>
+
+  <!-- ============ 移动端底部导航 ============ -->
+  <nav class="bottom-nav" aria-label="移动端导航">
+    <a href="#/search" data-route="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+      <span>发现</span>
+    </a>
+    <a href="#/workbench" data-route="workbench">
+      <svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="1.6"/></svg>
+      <span>工作台</span>
+    </a>
+    <a href="#/my-tracks" data-route="my">
+      <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.6-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.4-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <span>轨迹</span>
+    </a>
+    <a href="#/share" data-route="share">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M8 5v4" stroke="currentColor" stroke-width="1.6"/></svg>
+      <span>故事</span>
+    </a>
+  </nav>
+
+  <!-- ============ 全局提示 ============ -->
+  <div class="toast-stack" id="toastStack" aria-live="assertive"></div>
+
+  <!-- ============ 弹层 ============ -->
+  <div class="modal-root" id="modalRoot" hidden></div>
+
+  <!-- 核心工具 → 数据 → 地图 → 页面 → 路由 -->
+  <script src="/assets/js/core.js"></script>
+  <script src="/assets/js/data.js"></script>
+  <script src="/assets/js/afcd-trails.js"></script>
+  <script src="/assets/js/routes-extra.js"></script>
+  <script src="/assets/js/map.js"></script>
+  <script src="/assets/js/page-search.js"></script>
+  <script src="/assets/js/page-detail.js"></script>
+  <script src="/assets/js/page-workbench.js"></script>
+  <script src="/assets/js/page-my.js"></script>
+  <script src="/assets/js/page-share.js"></script>
+  <script src="/assets/js/app.js"></script>
+</body>
+</html>
