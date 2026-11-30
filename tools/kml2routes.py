@@ -126,34 +126,44 @@ def parse_kml(raw, coord_system="gcj02"):
         if local_ns(el.tag) == "name" and (el.text or "").strip():
             name = (el.text or "").strip()
             break
-    # 坐标：只收集 LineString，忽略边界、面和标注点。
-    coords = []
+    # 优先收集 LineString，忽略边界、面和标注点；同时支持两步路等导出的 gx:Track。
+    line_coord_nodes = []
+    track_coord_nodes = []
     for line in root.iter():
-        if local_ns(line.tag) != "LineString":
-            continue
-        for el in line.iter():
-            if local_ns(el.tag) != "coordinates":
-                continue
-            for tok in (el.text or "").strip().split():
-                parts = tok.split(",")
-                if len(parts) < 2:
-                    continue
-                try:
-                    lng = float(parts[0])
-                    lat = float(parts[1])
-                    ele = float(parts[2]) if len(parts) > 2 and parts[2] else None
-                except ValueError:
-                    continue
-                if not (-180 <= lng <= 180 and -90 <= lat <= 90):
-                    continue
-                if coord_system == "gcj02":
-                    lng, lat = gcj2wgs(lng, lat)
-                point = [round(lng, 7), round(lat, 7)]
-                if ele is not None and math.isfinite(ele):
-                    point.append(round(ele, 1))
-                coords.append(point)
+        tag = local_ns(line.tag).lower()
+        if tag == "linestring":
+            line_coord_nodes.extend(el for el in line.iter() if local_ns(el.tag).lower() == "coordinates")
+        elif tag == "track":
+            track_coord_nodes.extend(el for el in line.iter() if local_ns(el.tag).lower() == "coord")
+
+    def append_point(parts, points):
+        if len(parts) < 2:
+            return
+        try:
+            lng = float(parts[0])
+            lat = float(parts[1])
+            ele = float(parts[2]) if len(parts) > 2 and parts[2] else None
+        except ValueError:
+            return
+        if not (-180 <= lng <= 180 and -90 <= lat <= 90):
+            return
+        if coord_system == "gcj02":
+            lng, lat = gcj2wgs(lng, lat)
+        point = [round(lng, 7), round(lat, 7)]
+        if ele is not None and math.isfinite(ele):
+            point.append(round(ele, 1))
+        points.append(point)
+
+    coords = []
+    for el in line_coord_nodes:
+        for token in (el.text or "").strip().split():
+            append_point(token.split(","), coords)
     if len(coords) < 2:
-        raise ValueError("未解析到至少两个有效线路点")
+        coords = []
+        for el in track_coord_nodes:
+            append_point((el.text or "").replace(",", " ").split(), coords)
+    if len(coords) < 2:
+        raise ValueError("未解析到至少两个有效线路点（支持 LineString 或 gx:Track）")
     return name or "未命名轨迹", coords
 
 

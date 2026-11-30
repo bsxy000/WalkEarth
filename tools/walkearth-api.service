@@ -1,0 +1,21 @@
+[Unit]
+Description=WalkEarth public route API
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=walkearth-api
+Group=walkearth-api
+WorkingDirectory=/opt/walkearth-api
+Environment="DATABASE_URL=dbname=walkearth host=/var/run/postgresql user=walkearth-api"
+Environment=WALKEARTH_DATA=/var/lib/walkearth-api
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/walkearth-api/.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8011
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

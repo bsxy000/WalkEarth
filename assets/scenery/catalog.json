@@ -1,0 +1,730 @@
+[
+  {
+    "id": "tai-tam-park",
+    "group": "hk-island",
+    "place": "黄泥涌水塘公园",
+    "keywords": "大潭|黃泥涌|黄泥涌",
+    "routes": [
+      "hk-cty_1"
+    ],
+    "author": "Minghong",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wong_Nai_Chung_Reservoir_Park_2.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "tai-tam-park-60b667d333-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "tai-tam-park-9778c2c103-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "tai-tam-aerial",
+    "group": "hk-island",
+    "place": "黄泥涌水塘航拍",
+    "keywords": "大潭|黃泥涌|黄泥涌",
+    "routes": [
+      "hk-cty_1"
+    ],
+    "author": "Wikipedia user - Wpcpey",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wong_Nai_Chung_Reservoir_2017.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "tai-tam-aerial-0fd5bdfa91-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "tai-tam-aerial-35e360d5e4-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "tai-tam-reservoir",
+    "group": "hk-island",
+    "place": "大潭笃水塘",
+    "keywords": "大潭|水塘",
+    "routes": [
+      "hk-oth_34"
+    ],
+    "match": "along_route",
+    "author": "Alicec37",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Tai_Tam_Tuk_Reservoir,_Hong_Kong.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "tai-tam-reservoir-c1fe6d8d1f-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "tai-tam-reservoir-fa316819ca-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "sai-kung-bay",
+    "group": "hk-sai-kung",
+    "place": "西贡大浪湾",
+    "keywords": "大浪|西灣|西湾|麥理浩|麦理浩",
+    "routes": [
+      "hk-mc_2",
+      "maclehose"
+    ],
+    "author": "TK",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Tai_Long_Wan_-_Sai_Kung_(Hong_Kong).jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "sai-kung-bay-cc58506fb6-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 853,
+        "file": "sai-kung-bay-805957bbc9-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "sai-kung-peak",
+    "group": "hk-sai-kung",
+    "place": "西贡蚺蛇尖",
+    "keywords": "蚺蛇",
+    "author": "Tithon at English Wikipedia",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sharp_Peak_(Hong_Kong).jpg",
+    "licenseUrl": "https://commons.wikimedia.org/wiki/File:Sharp_Peak_(Hong_Kong).jpg",
+    "licenseName": "公有领域",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 600,
+        "height": 400,
+        "file": "sai-kung-peak-9551b7952d-600.webp"
+      }
+    ]
+  },
+  {
+    "id": "lantau-peak",
+    "group": "hk-lantau",
+    "place": "大屿山凤凰山全景",
+    "keywords": "鳳凰|凤凰|昂坪",
+    "author": "Minghong",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Lantau_Peak_1.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 217,
+        "file": "lantau-peak-e71b5c0e7a-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 433,
+        "file": "lantau-peak-31220effeb-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "lantau-ridge",
+    "group": "hk-lantau",
+    "place": "凤凰山与狗牙岭",
+    "keywords": "鳳凰|凤凰|狗牙",
+    "author": "Nhk9",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Lantau_Peak_and_Kau_Nga_Ling.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 295,
+        "file": "lantau-ridge-5a65ef914e-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 591,
+        "file": "lantau-ridge-0e5aea3214-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "plover-cove",
+    "group": "hk-north",
+    "place": "船湾淡水湖",
+    "keywords": "船灣|船湾|大美督",
+    "author": "LN9267",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Plover_Cove_Reservoir_22-05-2022(24).jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "plover-cove-d2d4d9e0a0-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "plover-cove-7b7145a8f7-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "plover-dam",
+    "group": "hk-north",
+    "place": "船湾淡水湖堤坝",
+    "keywords": "船灣|船湾",
+    "author": "Wrightbus",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Plover_Cove_Reservoir_Overview.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "licenseName": "CC BY-SA 3.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "plover-dam-0915dcc69d-640.webp"
+      },
+      {
+        "width": 1024,
+        "height": 768,
+        "file": "plover-dam-bc20346696-1024.webp"
+      }
+    ]
+  },
+  {
+    "id": "tai-mo-shan",
+    "group": "hk-central",
+    "place": "从大帽山俯瞰香港",
+    "keywords": "大帽山",
+    "author": "Thomas Brown",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Hong_Kong_%26_Kowloon_From_Tai_Mo_Shan_(6027247877).jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "licenseName": "CC BY 2.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 360,
+        "file": "tai-mo-shan-ee26f30c69-640.webp"
+      },
+      {
+        "width": 1024,
+        "height": 576,
+        "file": "tai-mo-shan-14c489eff9-1024.webp"
+      }
+    ]
+  },
+  {
+    "id": "tai-lam",
+    "group": "hk-west",
+    "place": "大榄涌水塘全景",
+    "keywords": "大欖|大榄",
+    "author": "Eddie Yip from Groningen, the Netherlands",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Tai_Lam_Chung_Reservoir_Pano.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "licenseName": "CC BY-SA 2.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 260,
+        "file": "tai-lam-c7bcf6a53c-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 521,
+        "file": "tai-lam-cdf0a8d143-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "tai-lam-bank",
+    "group": "hk-west",
+    "place": "大榄涌水塘岸线",
+    "keywords": "大欖|大榄",
+    "author": "ystsoi",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Tai_Lam_Chung_Reservoir_201711.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "licenseName": "CC BY 2.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "tai-lam-bank-504832956f-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "tai-lam-bank-62950746ec-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "wugong-cloud",
+    "group": "pingxiang",
+    "place": "武功山山脊与云雾",
+    "keywords": "",
+    "routes": [
+      "wugongshan"
+    ],
+    "author": "eldridge",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wugongshan.jpg",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "licenseName": "CC0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "wugong-cloud-781fae8ee8-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 853,
+        "file": "wugong-cloud-a5be8884e1-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "wugong-ridge",
+    "group": "pingxiang",
+    "place": "武功山山脊远望金顶",
+    "keywords": "",
+    "routes": [
+      "wugongshan"
+    ],
+    "author": "Doctoroftcm",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Wugongshan_8350.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "licenseName": "CC BY-SA 3.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 960,
+        "file": "wugong-ridge-9831427f1d-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 1920,
+        "file": "wugong-ridge-8c998419dd-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "west-lake",
+    "group": "hangzhou",
+    "place": "西湖集贤亭",
+    "keywords": "",
+    "routes": [
+      "xihu-trail"
+    ],
+    "author": "Stefan Fussan",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Jixianting,_West_Lake,_Hangzhou,_China.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "licenseName": "CC BY-SA 2.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 350,
+        "file": "west-lake-8a4282ae03-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 701,
+        "file": "west-lake-700cd96bc4-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "yunqi",
+    "group": "hangzhou",
+    "place": "云栖竹径",
+    "keywords": "",
+    "routes": [
+      "xihu-trail"
+    ],
+    "author": "zh:User:Mywood",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:China_Hangzhou_Bamboo_Lined_Path_at_Yunqi.JPG",
+    "licenseUrl": "https://commons.wikimedia.org/wiki/File:China_Hangzhou_Bamboo_Lined_Path_at_Yunqi.JPG",
+    "licenseName": "公有领域",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "yunqi-0822316dfe-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "yunqi-8b5ee235ca-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "xiangshan",
+    "group": "beijing",
+    "place": "北京香山公园全景",
+    "keywords": "",
+    "routes": [
+      "xiangshan-yangtai"
+    ],
+    "author": "Romain Pontida",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fragrance_Hill_park,_Beijing,_China_-_%E9%A6%99%E5%B1%B1%EF%BC%8C%E5%8C%97%E4%BA%AC%EF%BC%8C%E4%B8%AD%E5%9B%BD_(10225830655).jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "licenseName": "CC BY-SA 2.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 216,
+        "file": "xiangshan-f8e75f063f-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 432,
+        "file": "xiangshan-3ee50969fb-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "siguniang",
+    "group": "aba",
+    "place": "四姑娘山雪峰",
+    "keywords": "",
+    "routes": [
+      "changpinggou"
+    ],
+    "author": "Johannes Böckh",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Mount_Siguniang_2.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "licenseName": "CC BY-SA 3.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "siguniang-e3ad176493-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "siguniang-8c9926ba9f-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "moganshan",
+    "group": "huzhou",
+    "place": "莫干山林间步道",
+    "keywords": "",
+    "routes": [
+      "moganshan"
+    ],
+    "author": "Dale Preston (Australia)",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Moganshan4_by_Dale_Preston.JPG",
+    "licenseUrl": "https://commons.wikimedia.org/wiki/File:Moganshan4_by_Dale_Preston.JPG",
+    "licenseName": "公有领域",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 960,
+        "file": "moganshan-f3d08fdc34-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 1920,
+        "file": "moganshan-79169c30f0-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "huangshan-cloud",
+    "group": "huangshan",
+    "place": "黄山云海",
+    "keywords": "",
+    "routes": [
+      "huangshan"
+    ],
+    "author": "JesseW900",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sea_of_clouds_viewed_from_the_top_of_Huangshan.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "huangshan-cloud-a507a46d8c-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "huangshan-cloud-0fc4264543-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "huangshan-pine",
+    "group": "huangshan",
+    "place": "黄山悬崖与松树",
+    "keywords": "",
+    "routes": [
+      "huangshan"
+    ],
+    "author": "Arne Hückelheim",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:HuangShanClifftopLandscape.JPG",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "licenseName": "CC BY-SA 3.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "huangshan-pine-4c9c0f0fff-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 853,
+        "file": "huangshan-pine-5c8d861e66-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "wutong",
+    "group": "shenzhen",
+    "place": "深圳梧桐山山顶全景",
+    "keywords": "",
+    "routes": [
+      "wutongshan"
+    ],
+    "author": "Mx. Granger",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Panorama_from_the_peak_of_Wutong_Mountain.jpg",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "licenseName": "CC0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 207,
+        "file": "wutong-3c370eb5e3-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 414,
+        "file": "wutong-e6f73367d5-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "yellow-river",
+    "group": "lanzhou",
+    "place": "兰州黄河与中山桥",
+    "keywords": "",
+    "routes": [
+      "lanzhou-easy"
+    ],
+    "author": "Gary Todd from Xinzheng, China",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Zhongshan_Bridge_Over_Yellow_River_(10093881503).jpg",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "licenseName": "CC0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "yellow-river-01da4fa4d1-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 853,
+        "file": "yellow-river-38b0b51543-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "yellow-river-mother",
+    "group": "lanzhou",
+    "place": "兰州黄河母亲雕塑",
+    "keywords": "黄河母亲|兰州|黄河",
+    "routes": [
+      "lanzhou-easy"
+    ],
+    "match": "destination",
+    "author": "Brücke-Osteuropa",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Mother_Huang_He_Lanzhou.jpg",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "licenseName": "CC0 1.0",
+    "changes": "使用 Wikimedia Commons 缩放版本",
+    "variants": [
+      {
+        "width": 640,
+        "height": 360,
+        "file": "lanzhou-mother-yellow-river-640.jpg"
+      },
+      {
+        "width": 1280,
+        "height": 720,
+        "file": "lanzhou-mother-yellow-river-1280.jpg"
+      }
+    ]
+  },
+  {
+    "id": "lanzhou-waterwheel-expo",
+    "group": "lanzhou",
+    "place": "兰州水车博览园",
+    "keywords": "水车博览园|水车|兰州黄河",
+    "routes": [
+      "lanzhou-easy"
+    ],
+    "match": "destination",
+    "author": "xiquinhosilva",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:%E5%85%B0%E5%B7%9E%E6%B0%B4%E8%BD%A6%E5%8D%9A%E8%A7%88%E5%9B%AD_2024-05-11_09.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "licenseName": "CC BY 4.0",
+    "changes": "使用 Wikimedia Commons 缩放版本",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "lanzhou-waterwheel-expo-640.jpg"
+      },
+      {
+        "width": 1280,
+        "height": 854,
+        "file": "lanzhou-waterwheel-expo-1280.jpg"
+      }
+    ]
+  },
+  {
+    "id": "dragon-back",
+    "group": "hk-island",
+    "place": "龙脊山脊与石澳海岸",
+    "keywords": "龍脊|龙脊|石澳",
+    "routes": [
+      "hk-oth_44"
+    ],
+    "match": "along_route",
+    "author": "Bjørn Christian Tørrissen",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dragons-Back-Northwards.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "dragon-back-69cab27224-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 854,
+        "file": "dragon-back-72e988e584-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "shing-mun",
+    "group": "hk-central",
+    "place": "城门水塘景观",
+    "keywords": "城門|城门",
+    "routes": [
+      "hk-oth_47"
+    ],
+    "match": "along_route",
+    "author": "姒姓賢寧",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Shing_Mun_Reservoir_part_1_in_March_2022.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 480,
+        "file": "shing-mun-4666b8d748-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 960,
+        "file": "shing-mun-28df4fc8a4-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "pat-sin-leng",
+    "group": "hk-north",
+    "place": "八仙岭与大美督",
+    "keywords": "八仙|大美督",
+    "author": "Geographer",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Pat_Sin_Leng_and_Tai_Mei_Tuk.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "licenseName": "CC BY-SA 3.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "pat-sin-leng-24850d9f45-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 853,
+        "file": "pat-sin-leng-376dade30a-1280.webp"
+      }
+    ]
+  },
+  {
+    "id": "fragrant-hills-gate",
+    "group": "beijing",
+    "place": "北京香山公园东宫门",
+    "keywords": "",
+    "routes": [
+      "xiangshan-yangtai"
+    ],
+    "author": "颐园居",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Fragrant_Hills_Park_East_Palace_Gate_20251121.jpg",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "licenseName": "CC BY-SA 4.0",
+    "changes": "已缩放并转换为 WebP",
+    "variants": [
+      {
+        "width": 640,
+        "height": 427,
+        "file": "fragrant-hills-gate-7451cc43ad-640.webp"
+      },
+      {
+        "width": 1280,
+        "height": 853,
+        "file": "fragrant-hills-gate-81a9f48cfb-1280.webp"
+      }
+    ]
+  }
+]

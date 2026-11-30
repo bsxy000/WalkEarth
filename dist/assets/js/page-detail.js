@@ -110,9 +110,159 @@
     ];
   }
 
+  function galleryURL(value) {
+    try {
+      const url = new URL(value, location.href);
+      if (url.origin === location.origin || (url.protocol === 'https:' && !url.username && !url.password)) return url.href;
+    } catch { /* 无效图片链接 */ }
+    return '';
+  }
+
+  function photoBanner(photos) {
+    const slides = (photos || []).flatMap(photo => {
+      const variants = (photo.variants || []).map(v => ({ ...v, url: galleryURL(v.url) })).filter(v => v.url);
+      return variants.length ? [{ ...photo, variants }] : [];
+    });
+    if (!slides.length) return '';
+    return `<section class="route-banner" aria-label="路线风景">
+      <div class="route-banner-slides" tabindex="0" aria-label="风景照片，使用方向键切换">
+        ${slides.map((photo, i) => {
+          const image = photo.variants.at(-1);
+          const srcset = photo.variants.map(v => v.url + ' ' + v.width + 'w').join(', ');
+          return `<figure>
+            <img src="${util.esc(image.url)}" srcset="${util.esc(srcset)}" sizes="100vw"
+              width="${image.width}" height="${image.height}" alt="${util.esc(photo.alt)}"
+              ${i ? 'loading="lazy"' : 'fetchpriority="high"'} />
+            <figcaption>
+              <strong>${util.esc(photo.caption)}</strong>
+              <span>摄影 ${util.esc(photo.author)} · <a href="${util.esc(galleryURL(photo.sourceUrl))}" target="_blank" rel="noopener">原图</a>
+              · <a href="${util.esc(galleryURL(photo.licenseUrl))}" target="_blank" rel="noopener">许可</a>
+              ${photo.changes ? ' · ' + util.esc(photo.changes) : ''}</span>
+            </figcaption>
+          </figure>`;
+        }).join('')}
+      </div>
+      ${slides.length > 1 ? `<button type="button" class="route-banner-prev" aria-label="上一张">${WE.icon('chevron', 20)}</button>
+        <button type="button" class="route-banner-next" aria-label="下一张">${WE.icon('chevron', 20)}</button>` : ''}
+    </section>`;
+  }
+
+  function photoGallery(photos) {
+    const cards = (photos || []).flatMap(photo => {
+      const variants = (photo.variants || []).map(v => ({ ...v, url: galleryURL(v.url) })).filter(v => v.url);
+      if (!variants.length) return [];
+      const image = variants.at(-1);
+      const srcset = variants.map(v => v.url + ' ' + v.width + 'w').join(', ');
+      const sourceUrl = galleryURL(photo.sourceUrl), licenseUrl = galleryURL(photo.licenseUrl);
+      const credit = `摄影 ${util.esc(photo.author || '作者见原图页')}` +
+        (sourceUrl ? ` · <a href="${util.esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">原图与来源</a>` : '') +
+        (licenseUrl ? ` · <a href="${util.esc(licenseUrl)}" target="_blank" rel="noopener noreferrer">${util.esc(photo.licenseName || '许可')}</a>` : '');
+      return `<figure class="photo-tile">
+        <div class="photo-tile-media"><img src="${util.esc(image.url)}" srcset="${util.esc(srcset)}" sizes="(max-width: 760px) 48vw, 28vw"
+          width="${image.width}" height="${image.height}" alt="${util.esc(photo.alt || photo.place)}" loading="lazy" decoding="async" /></div>
+        <figcaption class="cap"><strong>${util.esc(photo.caption || photo.place)}</strong><span>${credit}${photo.changes ? ' · ' + util.esc(photo.changes) : ''}</span></figcaption>
+      </figure>`;
+    });
+    if (!cards.length) return '';
+    return `<div class="photo-strip" id="routePhotoStrip" role="region" aria-label="沿途照片卡片">${cards.join('')}</div>`;
+  }
+
+  function bindPhotoGallery() {
+    const strip = util.$('#routePhotoStrip');
+    if (!strip || strip.children.length < 3) return;
+    const controls = util.$('.photo-gallery-controls');
+    const [previous, next] = controls.querySelectorAll('button');
+    function update() {
+      const end = strip.scrollWidth - strip.clientWidth;
+      const scrollable = end > 1;
+      controls.hidden = !scrollable;
+      if (scrollable) strip.tabIndex = 0;
+      else strip.removeAttribute('tabindex');
+      previous.setAttribute('aria-disabled', strip.scrollLeft <= 1);
+      next.setAttribute('aria-disabled', strip.scrollLeft >= end - 1);
+    }
+    function move(direction) {
+      const first = strip.children[0].getBoundingClientRect();
+      const second = strip.children[1].getBoundingClientRect();
+      strip.scrollBy({
+        left: direction * (second.left - first.left),
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+      });
+    }
+    previous.onclick = () => move(-1);
+    next.onclick = () => move(1);
+    strip.addEventListener('scroll', update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    update();
+    return () => observer.disconnect();
+  }
+
+  function bindPhotoBanner() {
+    const slides = util.$('.route-banner-slides');
+    if (!slides || slides.children.length < 2) return;
+    function move(step) {
+      const current = Math.round(slides.scrollLeft / slides.clientWidth);
+      const next = (current + step + slides.children.length) % slides.children.length;
+      slides.scrollTo({ left: next * slides.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }
+    util.$('.route-banner-prev').onclick = () => move(-1);
+    util.$('.route-banner-next').onclick = () => move(1);
+    slides.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      move(e.key === 'ArrowLeft' ? -1 : 1);
+    });
+  }
+
   WE.pages = WE.pages || {};
   WE.pages.detail = function (params) {
-    const r = WE.data.getById(params.id);
+    const fallback = WE.data.getById(params.id);
+    const controller = new AbortController();
+    let destroy = null;
+    let active = true;
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const routeURL = '/api/v1/routes/' + encodeURIComponent(params.id);
+    async function json(url) {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('路线接口不可用');
+      return response.json();
+    }
+    util.$('#app').innerHTML = '<div class="page my-page"><div class="empty-state">正在加载路线…</div></div>';
+    const localDemo = fallback?.source === 'demo' && params.id !== 'lanzhou-easy';
+    const routeRequest = localDemo ? Promise.resolve(fallback) : json(routeURL).then(async data => {
+      let points = fallback?.points;
+      try {
+        const track = await json(routeURL + '/track?detail=full');
+        if (track.geometry?.type === 'MultiLineString' && track.geometry.coordinates.length === 1) {
+          points = track.geometry.coordinates[0];
+        }
+      } catch (error) {
+        if (!points) throw error;
+      }
+      if (!points?.length) throw new Error('路线轨迹不可用');
+      return { surfaces: [], surfaceTypes: [], highlights: [], tags: [], ...fallback, ...data,
+        points, elevation: points.map(point => point[2]) };
+    }).catch(() => fallback);
+    routeRequest.then(async r => {
+      if (r) {
+        const published = r.bannerPhotos || [];
+        const galleryPhotos = published.length
+          ? published
+          : WE.scenery.select(await WE.scenery.load(), r, { limit: Infinity });
+        r = { ...r, galleryPhotos, bannerPhotos: galleryPhotos.slice(0, 3) };
+      }
+      if (active) destroy = renderDetail(r);
+    }).catch(error => {
+      if (active) {
+        console.error(error);
+        util.$('#app').innerHTML = '<div class="page my-page"><div class="empty-state">路线暂时无法显示</div></div>';
+      }
+    }).finally(() => clearTimeout(timer));
+    return () => { active = false; controller.abort(); clearTimeout(timer); destroy?.(); };
+  };
+
+  function renderDetail(r) {
     if (!r) {
       util.$('#app').innerHTML = `<div class="page my-page"><div class="empty-state"><h2>找不到这条路线</h2><a class="btn btn-primary" href="#/search">返回路线库</a></div></div>`;
       return;
@@ -121,7 +271,7 @@
     const app = util.$('#app');
     const wp = waypoints(r);
     const official = r.source === 'afcd';
-    const fileBase = official ? new URL('../tracks/afcd/' + r.fileKey,
+    const fileBase = official && r.fileKey ? new URL('../tracks/afcd/' + r.fileKey,
       document.querySelector('script[src$="/js/data.js"]').src).href : '';
     let sourceUrl = '';
     try {
@@ -130,10 +280,13 @@
     } catch { /* Ignore invalid or non-2bulu source links. */ }
     const saved = WE.storage.favoriteIds().includes(r.id);
     const hasElevation = !!r.elevationRange;
+    const gallery = photoGallery(r.galleryPhotos);
+    const hasReferencePhotos = r.galleryPhotos.some(photo => ['destination', 'region', 'nearby'].includes(photo.locationMatch));
     const gcjStart = geo.wgs2gcj(r.points[0][0], r.points[0][1]);
     const gcjEnd = geo.wgs2gcj(r.points[r.points.length - 1][0], r.points[r.points.length - 1][1]);
 
     app.innerHTML = `<div class="page detail-page">
+      ${photoBanner(r.bannerPhotos)}
       <div class="detail-hero">
         <div class="detail-hero-inner">
           <div class="crumb"><a href="#/search">路线库</a>${WE.icon('chevron', 12)}<span>${util.esc(r.province)}</span>${WE.icon('chevron', 12)}<span>${util.esc(r.city)}</span></div>
@@ -188,10 +341,18 @@
           </section>
 
           ` : ''}
-          ${r.photos?.length ? `
+          ${gallery ? `
           <section class="panel">
-            <div class="panel-head"><div><div class="eyebrow">GALLERY</div><h2 class="h2" style="margin-top:4px">沿途照片</h2></div></div>
-            <div class="panel-body"><div class="photo-strip">${r.photos.map(p => `<div class="photo-tile">${p.svg}<div class="cap">${util.esc(p.caption)}</div></div>`).join('')}</div></div>
+            <div class="panel-head"><div><div class="eyebrow">GALLERY</div><h2 class="h2" style="margin-top:4px">沿途照片</h2></div>
+              <div class="photo-gallery-actions">
+                <span class="tiny muted">${hasReferencePhotos ? '路线关联与拍摄地点见图注' : '拍摄地点见图注'}</span>
+                <div class="photo-gallery-controls" hidden>
+                  <button type="button" class="icon-btn" aria-label="向左查看照片" aria-controls="routePhotoStrip">${WE.icon('chevron', 16)}</button>
+                  <button type="button" class="icon-btn" aria-label="向右查看照片" aria-controls="routePhotoStrip">${WE.icon('chevron', 16)}</button>
+                </div>
+              </div>
+            </div>
+            <div class="panel-body">${gallery}</div>
           </section>
 
           ` : ''}
@@ -221,12 +382,10 @@
               <div style="display:flex;flex-direction:column;gap:9px;margin-top:16px">
                 <button class="btn btn-orange btn-lg btn-block" id="btnNavigate">${WE.icon('navigate', 18)} 在地图中查看起点</button>
                 <button class="btn btn-primary btn-block" id="btnFollow">${WE.icon('route', 17)} 存入我的轨迹</button>
-                <div style="display:flex;gap:9px">
-                  ${official ? `<a class="btn btn-ghost" style="flex:1" href="${fileBase}.gpx" download>下载 GPX</a>
-                  <a class="btn btn-ghost" style="flex:1" href="${fileBase}.kml" download>下载 KML</a>` : `<button class="btn btn-ghost" style="flex:1" id="btnGpx">${WE.icon('download', 16)} 下载 GPX</button>`}
-                  ${official ? '' : `<button class="btn btn-ghost" style="flex:1" id="btnKml">${WE.icon('download', 16)} 下载 KML</button>`}
-                  <button class="btn btn-ghost" style="flex:1" id="btnOffline">${WE.icon('layers', 16)} GeoJSON</button>
-                </div>
+                ${official || (r.downloads?.gpx && r.downloads?.kml) ? `<a class="btn btn-ghost btn-block" href="${util.esc(r.downloads?.gpx || fileBase + '.gpx')}" download>下载 GPX</a>
+                <a class="btn btn-ghost btn-block" href="${util.esc(r.downloads?.kml || fileBase + '.kml')}" download>下载 KML</a>` : `<button class="btn btn-ghost btn-block" id="btnGpx">${WE.icon('download', 16)} 下载 GPX</button>
+                <button class="btn btn-ghost btn-block" id="btnKml">${WE.icon('download', 16)} 下载 KML</button>`}
+                <button class="btn btn-ghost btn-block" id="btnOffline">${WE.icon('layers', 16)} 下载 GeoJSON</button>
               </div>
             </div>
           </section>
@@ -254,6 +413,8 @@
       </div>
     </div>`;
 
+    bindPhotoBanner();
+    const destroyGallery = bindPhotoGallery();
     map = WE.map.create(util.$('#detailMap'), { center: [r.points[0][0], r.points[0][1]], zoom: 12 });
     map.setTracks([{ points: r.points, surfaces: r.surfaces, width: 6 }]);
     map.focus(r.points);
@@ -277,6 +438,10 @@
       WE.toast('KML 已导出（WGS-84 坐标）');
     });
     util.$('#btnOffline').addEventListener('click', () => {
+      if (r.downloads?.geojson) {
+        location.assign(r.downloads.geojson);
+        return;
+      }
       const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: r.name, credit: r.credit, source: r.source, sourceUrl: r.sourceUrl, distance: r.distance, gain: r.gain, crs: 'WGS-84' }, geometry: { type: 'LineString', coordinates: r.points } }] };
       util.download(JSON.stringify(fc), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '_offline.geojson', 'application/geo+json');
       WE.toast('离线数据包已生成（GeoJSON）');
@@ -321,7 +486,7 @@
       }
     });
 
-    return function destroy() { if (map) { map.destroy(); map = null; } chart = null; };
-  };
+    return function destroy() { destroyGallery?.(); if (map) { map.destroy(); map = null; } chart = null; };
+  }
 
 })(window);

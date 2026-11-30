@@ -17,6 +17,8 @@ tools/kml-output/
 
 # Local tooling output
 node_modules/
+backend/.venv/
+backend/.data/
 __pycache__/
 *.py[cod]
 *.log

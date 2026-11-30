@@ -137,33 +137,44 @@ ${pts}
   };
 
   /* ---------------- KML / KMZ ----------------
-     两步路导出的 KML 本质是 XML，坐标写在 <coordinates> 中，
-     格式为「经度,纬度,海拔」按空白分隔；默认坐标系 GCJ-02。
+     支持标准 LineString/coordinates，以及 Google KML 扩展 gx:Track/gx:coord；
+     两步路等轨迹导出常用后者。默认坐标系 GCJ-02。
      KMZ 是 zip 包（内含 doc.kml），需先解压，见 parseTrack 提示。 */
   geo.parseKML = function (text, coordSystem) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.querySelector('parsererror')) throw new Error('KML 文件解析失败');
-    const coordNodes = Array.from(doc.getElementsByTagNameNS('*', 'LineString')).flatMap(line => Array.from(line.getElementsByTagNameNS('*', 'coordinates')));
-    if (!coordNodes.length) throw new Error('KML 中未找到 <coordinates> 轨迹数据');
+    const elements = Array.from(doc.getElementsByTagName('*'));
+    const localName = el => (el.localName || el.nodeName.split(':').pop()).toLowerCase();
+    const descendants = (el, name) => Array.from(el.getElementsByTagName('*')).filter(node => localName(node) === name);
+    const lineStrings = elements.filter(el => localName(el) === 'linestring');
+    const coordNodes = lineStrings.flatMap(line => descendants(line, 'coordinates'));
+    const trackNodes = elements.filter(el => localName(el) === 'track');
+    const trackCoordNodes = trackNodes.flatMap(track => descendants(track, 'coord'));
+    if (!coordNodes.length && !trackCoordNodes.length) throw new Error('KML 中未找到可识别的轨迹坐标（LineString 或 gx:Track）');
+
     const pts = [];
+    const appendPoint = parts => {
+      if (parts.length < 2) return;
+      const lng = parseFloat(parts[0]), lat = parseFloat(parts[1]);
+      const ele = parseFloat(parts[2]);
+      if (!geo.validPoint(lng, lat)) return;
+      pts.push(Number.isFinite(ele) ? [lng, lat, ele] : [lng, lat]);
+    };
     coordNodes.forEach(node => {
-      const tokens = (node.textContent || '').trim().split(/\s+/);
-      tokens.forEach(tok => {
-        const parts = tok.split(',');
-        if (parts.length < 2) return;
-        const lng = parseFloat(parts[0]), lat = parseFloat(parts[1]);
-        const ele = parseFloat(parts[2]);
-        if (!geo.validPoint(lng, lat)) return;
-        pts.push(Number.isFinite(ele) ? [lng, lat, ele] : [lng, lat]);
-      });
+      (node.textContent || '').trim().split(/\s+/).forEach(token => appendPoint(token.split(',')));
     });
+    // gx:Track 中每个 gx:coord 是一组以空格分隔的经度、纬度和海拔。
+    if (pts.length < 2) {
+      trackCoordNodes.forEach(node => appendPoint((node.textContent || '').trim().split(/[\s,]+/)));
+    }
     if (pts.length < 2) throw new Error('至少需要两个有效轨迹点');
     // 两步路默认导出 GCJ-02；项目存储层统一 WGS-84，故默认反解。
     const out = coordSystem === 'wgs84' ? pts : geo.convertTrack(pts, 'wgs');
-    const nameEl = doc.getElementsByTagName('name')[0];
+    const nameEl = elements.find(el => localName(el) === 'name' && (el.textContent || '').trim());
     let name = nameEl ? nameEl.textContent : '导入的轨迹';
     try { name = decodeURIComponent(name); } catch (e) { /* 保留原样 */ }
-    return { credit: doc.querySelector('Placemark > description')?.textContent, name: name || '导入的轨迹', points: out, coordSystem: coordSystem || 'gcj02' };
+    const description = elements.find(el => localName(el) === 'description');
+    return { credit: description ? description.textContent : null, name: name || '导入的轨迹', points: out, coordSystem: coordSystem || 'gcj02' };
   };
 
   /** 自动识别 GPX / KML，统一返回 { name, points } */

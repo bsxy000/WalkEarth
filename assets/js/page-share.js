@@ -5,8 +5,268 @@
   'use strict';
   const WE = global.WE, util = WE.util;
 
+  const hkRegions = {
+    '香港島': '港岛', '西貢': '西贡', '西贡': '西贡', '大嶼山': '大屿山',
+    '新界北區': '新界北', '新界中區': '新界中', '新界西區': '新界西'
+  };
+  const curatedStories = new Map((WE.destinationStories || []).map(story => [story.routeId, story]));
+
+  function destinationFor(route) {
+    if (route.source === 'afcd') {
+      const region = (route.location || '').split('·').pop().trim();
+      return '香港 · ' + (hkRegions[region] || region || '其他');
+    }
+    if (route.id === 'maclehose') return '香港 · 西贡';
+    return route.city || route.province || '其他目的地';
+  }
+
+  function storyFor(route, photos) {
+    const curated = curatedStories.get(route.id);
+    if (curated) return curated;
+    const start = route.start || '路线起点';
+    const end = route.end || '路线终点';
+    const distance = route.distance == null ? '长度未提供' : '官方标示 ' + route.distance + ' 公里';
+    const creditUrl = (route.credit || '').match(/https?:\/\/[^\s)）]+/)?.[0];
+    let sections;
+    if (route.source === 'afcd') {
+      const photo = (photos || [])[0];
+      const photoLabel = photo ? (photo.caption || photo.place) : '';
+      sections = [
+        { title: '步道名片：' + route.name, body: '渔护署公开的郊野公园远足径资料将这条路线归入“' + (route.tags || []).slice(0, 1).join('') + '”，由“' + start + '”前往“' + end + '”，' + distance + '。详情页地图用于查看公开轨迹范围；出发前请再确认现场开放与改道信息。', tag: '路线信息' },
+        { title: '在地名之间观察地形', body: '从“' + start + '”走向“' + end + '”，请留意路线沿途的高低变化、林荫、水岸或开阔处，并将当日天气与步道状态记下来。目录信息说明线路范围，现场体验则由出发当天补全。', tag: '途中观察' },
+        { title: '配图标注的是哪里', body: photoLabel
+          ? '本页配图标注为“' + photoLabel + '”。请按图注区分沿线实景、目的地参考景观和所在区域参考景观；参考照片用于补充地方风貌，不代表已经核实位于这条轨迹线上。'
+          : '目前还没有找到可用的实景照片。本条记录保留公开路线资料，后续可以补充已确认地点并获得许可的影像。', tag: '影像说明' }
+      ];
+    } else {
+      sections = [
+        { title: '路线说明', body: route.desc || ('从' + start + '出发，沿线路抵达' + end + '。距离 ' + (route.distance == null ? '未提供' : route.distance) + ' 公里。'), tag: '路线信息' }
+      ].concat((route.highlights || []).slice(0, 3).map((body, index) => ({
+        title: ['沿途看点', '行走提示', '出发前记录'][index], body, tag: '编辑提示'
+      })));
+    }
+    return {
+      destination: destinationFor(route), routeId: route.id,
+      title: route.name + ' · 风景手记',
+      dek: [route.location, route.distance == null ? '' : route.distance + ' 公里'].filter(Boolean).join(' · '),
+      intro: route.desc || ('从' + start + '走向' + end + '，沿途景观和实际路况以公开轨迹、现场路牌及当天开放信息为准。'),
+      sections,
+      references: creditUrl ? [{ label: route.source === 'afcd' ? '路线数据来源' : '路线资料', url: creditUrl }] : route.source === 'afcd' ? [
+        { label: '渔护署郊野公园远足径数据（CSDI）', url: 'https://portal.csdi.gov.hk/csdi-webpage/dataset/afcd_rcd_1665568199103_4360' },
+        { label: '渔护署郊野乐行：路线资讯与最新通告', url: 'https://www.hiking.gov.hk/trail' }
+      ] : []
+    };
+  }
+
+  function largestPhotoVariant(photo) {
+    return (photo.variants || []).reduce((best, item) => !best || item.width > best.width ? item : best, null);
+  }
+
+  function photoImage(photo, className, sizes) {
+    const largest = largestPhotoVariant(photo);
+    if (!largest) return '';
+    const srcset = (photo.variants || []).slice().sort((a, b) => a.width - b.width)
+      .map(variant => variant.url + ' ' + variant.width + 'w').join(', ');
+    return '<img class="' + (className || '') + '" src="' + util.esc(largest.url) + '"' +
+      (srcset ? ' srcset="' + util.esc(srcset) + '"' : '') +
+      ' sizes="' + util.esc(sizes || '100vw') + '" alt="' + util.esc(photo.alt || photo.place) +
+      '" width="' + largest.width + '" height="' + largest.height + '" loading="lazy" decoding="async">';
+  }
+
+  function photoCredits(photo) {
+    return '<span>摄影 ' + util.esc(photo.author || '作者见原图页') + ' · ' +
+      '<a href="' + util.esc(photo.sourceUrl) + '" rel="noopener noreferrer" target="_blank">原图与来源</a> · ' +
+      '<a href="' + util.esc(photo.licenseUrl) + '" rel="noopener noreferrer" target="_blank">' +
+      util.esc(photo.licenseName || '许可') + '</a>' + (photo.changes ? ' · ' + util.esc(photo.changes) : '') + '</span>';
+  }
+
+  function routeCreditMarkup(credit) {
+    const links = [];
+    const pattern = /https?:\/\/[^\s)）]+/g;
+    let match;
+    while ((match = pattern.exec(credit)) !== null) links.push(match[0]);
+    let markup = util.esc(credit);
+    links.forEach((url, index) => {
+      markup = markup.replace(util.esc(url), '<a href="' + util.esc(url) +
+        '" target="_blank" rel="noopener noreferrer">' + (index === 0 ? '路线数据来源' : '使用条款') + '</a>');
+    });
+    return markup;
+  }
+
+  function distanceText(route) {
+    return route.distance == null ? '长度未提供' : route.distance + ' km';
+  }
+
+  function storyUrl(route) {
+    return '#/share?article=' + encodeURIComponent(route.id) + '&destination=' + encodeURIComponent(destinationFor(route));
+  }
+
+  function routeUrl(route) {
+    return '#/route/' + encodeURIComponent(route.id);
+  }
+
+  function storyActions(route) {
+    return '<div class="destination-story-actions"><a class="btn btn-soft" href="' + storyUrl(route) +
+      '">阅读故事</a><a class="btn btn-primary" href="' + routeUrl(route) + '">路线详情</a></div>';
+  }
+
+  function browseStories(params) {
+    const routes = WE.data.routes;
+    const groups = new Map();
+    for (const route of routes) {
+      const destination = destinationFor(route);
+      if (!groups.has(destination)) groups.set(destination, []);
+      groups.get(destination).push(route);
+    }
+    const priority = ['香港 · 港岛', '香港 · 西贡', '香港 · 大屿山', '香港 · 新界北', '香港 · 新界中', '香港 · 新界西'];
+    const destinations = Array.from(groups.keys()).sort((a, b) => {
+      const ai = priority.indexOf(a), bi = priority.indexOf(b);
+      if (ai !== -1 || bi !== -1) return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+      return a.localeCompare(b, 'zh-CN');
+    });
+    const selected = destinations.includes(params.destination) ? params.destination : destinations[0];
+    const selectedRoutes = (groups.get(selected) || []).sort((a, b) =>
+      Number(curatedStories.has(b.id)) - Number(curatedStories.has(a.id)) || a.name.localeCompare(b.name, 'zh-CN'));
+    const selectedCount = selectedRoutes.length;
+    const destinationLinks = destinations.map(city => '<a href="#/share?destination=' + encodeURIComponent(city) + '" ' +
+      (city === selected ? 'aria-current="page"' : '') + '><span>' + util.esc(city) +
+      '</span><small>' + groups.get(city).length + '</small></a>').join('');
+    const routeLinks = selectedRoutes.map(route => '<a href="' + routeUrl(route) + '"><span>' +
+      util.esc(route.name) + '</span><small>' + util.esc(distanceText(route)) + '</small></a>').join('');
+    const app = util.$('#app');
+    if (!selectedCount) {
+      app.innerHTML = '<div class="page destination-stories"><h1 class="h1">行程故事</h1><p>暂无路线记录</p></div>';
+      return;
+    }
+    app.innerHTML = '<div class="page destination-stories">' +
+      '<header class="destination-header"><div><span class="eyebrow">FIELD NOTES · WALK EARTH</span>' +
+      '<h1 class="h1">行程故事</h1><p>路线的另一种读法：山径、河岸、建筑与途中值得记下的风景。</p></div>' +
+      '<div class="destination-total"><strong>' + routes.length + '</strong><span>条路线记录</span></div></header>' +
+      '<div class="destination-layout"><aside class="destination-sidebar">' +
+      '<section><h2 class="destination-tabs-label">目的地 <small>' + destinations.length + '</small></h2>' +
+      '<nav class="destination-tabs" aria-label="按目的地浏览故事">' + destinationLinks + '</nav></section>' +
+      '<section><h2 class="destination-tabs-label">当前目的地路线 <small>' + selectedCount + '</small></h2>' +
+      '<nav class="destination-sidebar-routes" aria-label="' + util.esc(selected) + '路线详情">' + routeLinks + '</nav></section>' +
+      '</aside><details class="destination-mobile-picker"><summary><span>目的地分类</span><strong>' +
+      util.esc(selected) + '</strong><small>' + selectedCount + ' 条路线</small></summary>' +
+      '<div class="destination-mobile-options" aria-label="选择目的地">' + destinationLinks +
+      '</div></details><section class="destination-articles" aria-label="' + util.esc(selected) + '路线故事">' +
+      '<p class="destination-loading" role="status">正在整理沿线风景…</p></section></div></div>';
+    const tabs = util.$('.destination-tabs', app);
+    const selectedTab = tabs.querySelector('[aria-current="page"]');
+    if (selectedTab && tabs.clientHeight) {
+      const tabsRect = tabs.getBoundingClientRect();
+      const tabRect = selectedTab.getBoundingClientRect();
+      if (tabRect.bottom > tabsRect.bottom) tabs.scrollTop = tabRect.bottom - tabsRect.bottom;
+    }
+    const host = util.$('.destination-articles', app);
+    WE.scenery.load().then(catalog => {
+      if (!host.isConnected) return;
+      const entries = selectedRoutes.map(route => ({ route, story: storyFor(route) }));
+      const featured = entries[0];
+      const featurePhoto = WE.scenery.select(catalog, featured.route)[0];
+      const tags = (featured.route.tags || []).slice(0, 3);
+      const featureMedia = featurePhoto
+        ? '<figure class="destination-feature-media">' + photoImage(featurePhoto, '', '(max-width: 860px) 100vw, 58vw') +
+          '<figcaption><strong>' + util.esc(featurePhoto.caption || featurePhoto.place) + '</strong>' + photoCredits(featurePhoto) + '</figcaption></figure>'
+        : '<div class="destination-feature-placeholder" aria-hidden="true"></div>';
+      const otherEntries = entries.slice(1);
+      host.innerHTML = '<header class="destination-section-heading"><div><span class="eyebrow">DESTINATION / ' +
+        entries.length + ' ROUTES</span><h2>' + util.esc(selected) + '</h2></div>' +
+        '<p>已收录路线都会生成独立记录页；资料经过核实的专题文章会标注引用来源。</p></header>' +
+        '<article class="destination-feature">' + featureMedia +
+        '<div class="destination-feature-copy"><span class="story-editor-mark">' +
+        (curatedStories.has(featured.route.id) ? '编辑精选' : featured.route.source === 'afcd' ? '公开路线记录' : featured.route.source === 'demo' ? '示例路线' : '路线记录') +
+        '</span><h3>' + util.esc(featured.story.title) + '</h3><p class="destination-feature-dek">' +
+        util.esc(featured.story.dek || featured.route.location || selected) + '</p><p class="destination-feature-intro">' +
+        util.esc(featured.story.intro) + '</p><div class="destination-route-meta"><span>' +
+        util.esc(distanceText(featured.route)) + '</span><span>' +
+        (featured.route.source === 'demo' ? '示例轨迹' : featured.route.source === 'afcd' ? '官方公开步道' : '路线轨迹') +
+        '</span></div>' + (tags.length ? '<div class="destination-tags">' + tags.map(tag => '<span>' + util.esc(tag) + '</span>').join('') + '</div>' : '') +
+        storyActions(featured.route) + '</div></article>' +
+        (otherEntries.length ? '<div class="destination-list-heading"><h3>更多路线记录</h3><span>' + otherEntries.length +
+          ' 条</span></div><div class="destination-route-list">' + otherEntries.map(({ route, story }) => {
+            const photo = WE.scenery.select(catalog, route)[0];
+            return '<article class="destination-route-row"><a class="destination-route-thumb" href="' +
+              storyUrl(route) + '" tabindex="-1" aria-hidden="true">' +
+              (photo ? photoImage(photo, '', '(max-width: 700px) 36vw, 150px') : '') +
+              '</a><div class="destination-route-copy"><span class="story-editor-mark">' +
+              (curatedStories.has(route.id) ? '编辑精选' : route.source === 'afcd' ? '官方步道' : '示例路线') +
+              '</span><h4><a href="' + storyUrl(route) + '">' + util.esc(story.title) + '</a></h4><p>' +
+              util.esc(story.dek || story.intro) + '</p><span class="tiny muted">' +
+              util.esc(distanceText(route)) + ' · ' + util.esc(route.location || selected) +
+              '</span></div>' + storyActions(route) + '</article>';
+          }).join('') + '</div>' : '') +
+        '<p class="destination-method-note">照片均显示作者、原图来源和许可。标注“目的地参考景观”的照片用于介绍附近景观，不代表已核实位于该条轨迹线上。</p>';
+    });
+  }
+
+  function browseStoryArticle(params) {
+    const route = WE.data.getById(params.article);
+    const app = util.$('#app');
+    if (!route) {
+      app.innerHTML = '<div class="page destination-stories"><div class="empty-state"><h2>找不到这条路线记录</h2><a href="#/share">返回行程故事</a></div></div>';
+      return;
+    }
+    const destination = destinationFor(route);
+    app.innerHTML = '<div class="page destination-story-reader"><p class="destination-loading" role="status">正在加载路线照片…</p></div>';
+    WE.scenery.load().then(catalog => {
+      const host = util.$('.destination-story-reader', app);
+      if (!host || !host.isConnected) return;
+      const photos = WE.scenery.select(catalog, route).slice(0, 3);
+      const story = storyFor(route, photos);
+      const heroPhoto = photos[0];
+      const hero = heroPhoto
+        ? '<div class="destination-reader-hero">' + photoImage(heroPhoto, '', '(max-width: 900px) 100vw, 80vw') +
+          '<div class="destination-reader-hero-shade"></div><div class="destination-reader-hero-copy">' +
+          '<a href="#/share?destination=' + encodeURIComponent(destination) + '">‹ ' + util.esc(destination) +
+          '</a><span class="story-editor-mark">' + (curatedStories.has(route.id) ? (route.source === 'demo' ? '风景专题 · 示例路线' : '风景专题') : route.source === 'demo' ? '示例路线' : '路线记录') +
+          '</span><h1>' + util.esc(story.title) + '</h1><p>' +
+          util.esc(story.dek || route.location || destination) + '</p><span class="destination-reader-hero-photo-label">图注 · ' +
+          util.esc(heroPhoto.caption || heroPhoto.place) + '</span></div></div>' : '';
+      const extraPhotos = photos.length > 1 ? '<div class="destination-reader-gallery">' +
+        photos.slice(1).map(photo => '<figure>' + photoImage(photo, '', '(max-width: 700px) 100vw, 42vw') +
+          '<figcaption><strong>' + util.esc(photo.caption || photo.place) + '</strong>' + photoCredits(photo) +
+          '</figcaption></figure>').join('') + '</div>' : '';
+      const references = (story.references || []).map(item =>
+        '<li><a href="' + util.esc(item.url) + '" target="_blank" rel="noopener noreferrer">' +
+        util.esc(item.label) + '</a></li>').join('');
+      const facts = [
+        ['路线', route.name], ['所在地区', route.location || destination], ['距离', distanceText(route)],
+        ['起点', route.start || '数据未提供'], ['终点', route.end || '数据未提供'],
+        ['数据类型', route.source === 'afcd' ? '公开步道轨迹' : route.source === 'demo' ? '示例轨迹' : '路线轨迹']
+      ];
+      const back = '#/share?destination=' + encodeURIComponent(destination);
+      host.innerHTML = hero + '<article class="destination-reader-layout"><main class="destination-reader-main">' +
+        '<nav class="destination-breadcrumb" aria-label="面包屑"><a href="#/share">行程故事</a><span>/</span>' +
+        '<a href="' + back + '">' + util.esc(destination) + '</a></nav>' +
+        '<p class="destination-reader-intro">' + util.esc(story.intro) + '</p>' +
+        '<div class="destination-reader-byline"><span>' +
+        (curatedStories.has(route.id) ? (route.source === 'demo' ? 'WALK EARTH · 风景资料专题 · 示例轨迹' : 'WALK EARTH · 编辑整理') : route.source === 'demo' ? 'WALK EARTH · 示例路线，非实测记录' : 'WALK EARTH · 路线目录') +
+        '</span><span>' + util.esc(distanceText(route)) + '</span></div>' +
+        (story.sections || []).map((section, index) => '<section class="destination-reader-section">' +
+          '<span class="destination-section-index">' + String(index + 1).padStart(2, '0') + ' · ' +
+          util.esc(section.tag || '途中观察') + '</span><h2>' + util.esc(section.title) + '</h2><p>' +
+          util.esc(section.body) + '</p></section>').join('') + extraPhotos +
+        '<section class="destination-source-block"><h2>资料与影像来源</h2>' +
+        (references ? '<ul>' + references + '</ul>' : '<p>本条记录依据路线目录整理，路线来源详见下方官方数据标注。</p>') +
+        photos.map(photo => '<p class="destination-image-credit"><strong>' + util.esc(photo.place) +
+          '</strong> · ' + photoCredits(photo) + '</p>').join('') +
+        (route.credit ? '<p class="destination-image-credit">' + routeCreditMarkup(route.credit) + '</p>' : '') +
+        '</section><div class="destination-reader-actions"><a class="btn btn-primary" href="#/route/' +
+        encodeURIComponent(route.id) + '">查看地图与路线详情</a><a class="btn btn-ghost" href="' + back +
+        '">返回' + util.esc(destination) + '故事</a></div></main>' +
+        '<aside class="destination-reader-aside"><span class="eyebrow">ROUTE NOTES</span><h2>路线信息</h2><dl>' +
+        facts.map(([label, value]) => '<div><dt>' + util.esc(label) + '</dt><dd>' + util.esc(value) + '</dd></div>').join('') +
+        '</dl><div class="destination-reader-map">' + WE.art.trackColored(route.points, route.surfaces, 560, 260) +
+        '</div><p>地图用于路线概览；现场开放状况与行走条件请以管理方最新信息为准。</p></aside></article>';
+    });
+  }
+
   WE.pages = WE.pages || {};
   WE.pages.share = function (params) {
+    if (params.article) return browseStoryArticle(params);
+    if (!params.id) return browseStories(params);
     const app = util.$('#app');
     let story, route, mine = null;
 
@@ -33,9 +293,6 @@
           { time: 'FINISH', title: '抵达', text: '最后一段总是比想象中更长。但当轨迹闭合的那一刻，所有的疲惫都变成了一个具体的数字。', photo: 2 }
         ]
       };
-    } else {
-      story = WE.data.story;
-      route = WE.data.getById(story.routeId);
     }
     if (!route) { app.innerHTML = '<div class="page my-page"><div class="empty-state">找不到分享内容</div></div>'; return; }
 

@@ -1,0 +1,249 @@
+[
+  {
+    "id": "tai-tam-park",
+    "group": "hk-island",
+    "file": "Wong Nai Chung Reservoir Park 2.jpg",
+    "place": "黄泥涌水塘公园",
+    "keywords": "大潭|黃泥涌|黄泥涌",
+    "routes": [
+      "hk-cty_1"
+    ]
+  },
+  {
+    "id": "tai-tam-aerial",
+    "group": "hk-island",
+    "file": "Wong Nai Chung Reservoir 2017.jpg",
+    "place": "黄泥涌水塘航拍",
+    "keywords": "大潭|黃泥涌|黄泥涌",
+    "routes": [
+      "hk-cty_1"
+    ]
+  },
+  {
+    "id": "tai-tam-reservoir",
+    "group": "hk-island",
+    "file": "Tai Tam Tuk Reservoir, Hong Kong.jpg",
+    "place": "大潭笃水塘",
+    "keywords": "大潭|水塘",
+    "routes": [
+      "hk-oth_34"
+    ],
+    "match": "along_route"
+  },
+  {
+    "id": "sai-kung-bay",
+    "group": "hk-sai-kung",
+    "file": "Tai Long Wan - Sai Kung (Hong Kong).jpg",
+    "place": "西贡大浪湾",
+    "keywords": "大浪|西灣|西湾|麥理浩|麦理浩",
+    "routes": [
+      "hk-mc_2",
+      "maclehose"
+    ]
+  },
+  {
+    "id": "sai-kung-peak",
+    "group": "hk-sai-kung",
+    "file": "Sharp Peak (Hong Kong).jpg",
+    "place": "西贡蚺蛇尖",
+    "keywords": "蚺蛇"
+  },
+  {
+    "id": "lantau-peak",
+    "group": "hk-lantau",
+    "file": "Lantau Peak 1.jpg",
+    "place": "大屿山凤凰山全景",
+    "keywords": "鳳凰|凤凰|昂坪"
+  },
+  {
+    "id": "lantau-ridge",
+    "group": "hk-lantau",
+    "file": "Lantau Peak and Kau Nga Ling.jpg",
+    "place": "凤凰山与狗牙岭",
+    "keywords": "鳳凰|凤凰|狗牙"
+  },
+  {
+    "id": "plover-cove",
+    "group": "hk-north",
+    "file": "Plover Cove Reservoir 22-05-2022(24).jpg",
+    "place": "船湾淡水湖",
+    "keywords": "船灣|船湾|大美督"
+  },
+  {
+    "id": "plover-dam",
+    "group": "hk-north",
+    "file": "Plover Cove Reservoir Overview.jpg",
+    "place": "船湾淡水湖堤坝",
+    "keywords": "船灣|船湾"
+  },
+  {
+    "id": "tai-mo-shan",
+    "group": "hk-central",
+    "file": "Hong Kong & Kowloon From Tai Mo Shan (6027247877).jpg",
+    "place": "从大帽山俯瞰香港",
+    "keywords": "大帽山"
+  },
+  {
+    "id": "tai-lam",
+    "group": "hk-west",
+    "file": "Tai Lam Chung Reservoir Pano.jpg",
+    "place": "大榄涌水塘全景",
+    "keywords": "大欖|大榄"
+  },
+  {
+    "id": "tai-lam-bank",
+    "group": "hk-west",
+    "file": "Tai Lam Chung Reservoir 201711.jpg",
+    "place": "大榄涌水塘岸线",
+    "keywords": "大欖|大榄"
+  },
+  {
+    "id": "wugong-cloud",
+    "group": "pingxiang",
+    "file": "Wugongshan.jpg",
+    "place": "武功山山脊与云雾",
+    "keywords": "",
+    "routes": [
+      "wugongshan"
+    ]
+  },
+  {
+    "id": "wugong-ridge",
+    "group": "pingxiang",
+    "file": "Wugongshan 8350.jpg",
+    "place": "武功山山脊远望金顶",
+    "keywords": "",
+    "routes": [
+      "wugongshan"
+    ]
+  },
+  {
+    "id": "west-lake",
+    "group": "hangzhou",
+    "file": "Jixianting, West Lake, Hangzhou, China.jpg",
+    "place": "西湖集贤亭",
+    "keywords": "",
+    "routes": [
+      "xihu-trail"
+    ]
+  },
+  {
+    "id": "yunqi",
+    "group": "hangzhou",
+    "file": "China Hangzhou Bamboo Lined Path at Yunqi.JPG",
+    "place": "云栖竹径",
+    "keywords": "",
+    "routes": [
+      "xihu-trail"
+    ]
+  },
+  {
+    "id": "xiangshan",
+    "group": "beijing",
+    "file": "Fragrance Hill park, Beijing, China - 香山，北京，中国 (10225830655).jpg",
+    "place": "北京香山公园全景",
+    "keywords": "",
+    "routes": [
+      "xiangshan-yangtai"
+    ]
+  },
+  {
+    "id": "siguniang",
+    "group": "aba",
+    "file": "Mount Siguniang 2.jpg",
+    "place": "四姑娘山雪峰",
+    "keywords": "",
+    "routes": [
+      "changpinggou"
+    ]
+  },
+  {
+    "id": "moganshan",
+    "group": "huzhou",
+    "file": "Moganshan4 by Dale Preston.JPG",
+    "place": "莫干山林间步道",
+    "keywords": "",
+    "routes": [
+      "moganshan"
+    ]
+  },
+  {
+    "id": "huangshan-cloud",
+    "group": "huangshan",
+    "file": "Sea of clouds viewed from the top of Huangshan.jpg",
+    "place": "黄山云海",
+    "keywords": "",
+    "routes": [
+      "huangshan"
+    ]
+  },
+  {
+    "id": "huangshan-pine",
+    "group": "huangshan",
+    "file": "HuangShanClifftopLandscape.JPG",
+    "place": "黄山悬崖与松树",
+    "keywords": "",
+    "routes": [
+      "huangshan"
+    ]
+  },
+  {
+    "id": "wutong",
+    "group": "shenzhen",
+    "file": "Panorama from the peak of Wutong Mountain.jpg",
+    "place": "深圳梧桐山山顶全景",
+    "keywords": "",
+    "routes": [
+      "wutongshan"
+    ]
+  },
+  {
+    "id": "yellow-river",
+    "group": "lanzhou",
+    "file": "Zhongshan Bridge Over Yellow River (10093881503).jpg",
+    "place": "兰州黄河与中山桥",
+    "keywords": "",
+    "routes": [
+      "lanzhou-easy"
+    ]
+  },
+  {
+    "id": "dragon-back",
+    "group": "hk-island",
+    "file": "Dragons-Back-Northwards.jpg",
+    "place": "龙脊山脊与石澳海岸",
+    "keywords": "龍脊|龙脊|石澳",
+    "routes": [
+      "hk-oth_44"
+    ],
+    "match": "along_route"
+  },
+  {
+    "id": "shing-mun",
+    "group": "hk-central",
+    "file": "Shing Mun Reservoir part 1 in March 2022.jpg",
+    "place": "城门水塘景观",
+    "keywords": "城門|城门",
+    "routes": [
+      "hk-oth_47"
+    ],
+    "match": "along_route"
+  },
+  {
+    "id": "pat-sin-leng",
+    "group": "hk-north",
+    "file": "Pat Sin Leng and Tai Mei Tuk.jpg",
+    "place": "八仙岭与大美督",
+    "keywords": "八仙|大美督"
+  },
+  {
+    "id": "fragrant-hills-gate",
+    "group": "beijing",
+    "file": "Fragrant Hills Park East Palace Gate 20251121.jpg",
+    "place": "北京香山公园东宫门",
+    "keywords": "",
+    "routes": [
+      "xiangshan-yangtai"
+    ]
+  }
+]

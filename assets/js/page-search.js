@@ -14,6 +14,32 @@
   const diffColor = { easy: '#4db894', moderate: '#3d7ff2', hard: '#e2584e', unknown: '#87928b' };
   let map = null, listEl = null, countEl = null;
 
+  function popularCities(limit = 10) {
+    const scores = new Map();
+    data.routes.forEach(route => {
+      const city = String(route.city || '').trim();
+      if (!city) return;
+      const score = scores.get(city) || { city, routes: 0, popularity: 0 };
+      score.routes += 1;
+      score.popularity += (Number(route.heat) || 0) + (Number(route.reviews) || 0) + (route.featured ? 100 : 0);
+      scores.set(city, score);
+    });
+    return Array.from(scores.values())
+      .sort((a, b) => b.routes - a.routes || b.popularity - a.popularity || a.city.localeCompare(b.city, 'zh-CN'))
+      .slice(0, limit)
+      .map(item => item.city);
+  }
+
+  function syncCityChips() {
+    const query = state.q.trim();
+    util.$$('.city-chip').forEach(button => {
+      const city = button.dataset.city;
+      const active = city ? query === city : !query;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
   function filtered() {
     let list = data.filter(state);
     if (state.surfaces.length) {
@@ -91,7 +117,7 @@
     if (listEl) {
       listEl.innerHTML = list.length
         ? list.map(itemHTML).join('')
-        : `<div class="empty-state">${WE.icon('route', 38)}<div class="h3" style="margin-bottom:6px">没有匹配的路线</div><div class="tiny">试试放宽距离或爬升条件</div></div>`;
+        : `<div class="empty-state">${WE.icon('route', 38)}<div class="h3" style="margin-bottom:6px">没有匹配的路线</div><div class="tiny">试试更换关键词，或放宽距离、爬升和耗时条件</div></div>`;
       bindItems();
     }
     const footBtn = util.$('#filterApply');
@@ -159,9 +185,10 @@
               ${WE.icon('pin', 17)}
               <input id="qInput" type="search" placeholder="搜索城市、路线或标签，如「武功山」" value="${util.esc(state.q)}" />
             </label>
+            <div class="quick-chips-label">热门目的地</div>
             <div class="quick-chips">
-              <button class="chip ${state.city === '' ? 'active' : ''}" data-city="">全部</button>
-              ${data.cities.map(c => `<button class="chip ${state.city === c ? 'active' : ''}" data-city="${util.esc(c)}">${util.esc(c)}</button>`).join('')}
+              <button class="chip city-chip ${state.q === '' ? 'active' : ''}" type="button" data-city="" aria-pressed="${state.q === ''}">全部</button>
+              ${popularCities().map(c => `<button class="chip city-chip ${state.q === c ? 'active' : ''}" type="button" data-city="${util.esc(c)}" aria-pressed="${state.q === c}">${util.esc(c)}</button>`).join('')}
             </div>
           </div>
 
@@ -232,11 +259,27 @@
 
     /* 事件绑定 */
     const q = util.$('#qInput');
-    q.addEventListener('input', util.debounce(() => { state.q = q.value.trim(); refresh(); }, 200));
+    const updateQuery = () => {
+      state.q = q.value.trim();
+      state.city = '';
+      syncCityChips();
+      refresh();
+    };
+    q.addEventListener('input', updateQuery);
+    q.addEventListener('search', updateQuery);
+    q.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        updateQuery();
+        q.blur();
+      }
+    });
 
     util.$$('[data-city]').forEach(b => b.addEventListener('click', () => {
       state.city = b.dataset.city;
-      util.$$('[data-city]').forEach(x => x.classList.toggle('active', x === b));
+      state.q = state.city;
+      q.value = state.q;
+      syncCityChips();
       refresh();
     }));
 

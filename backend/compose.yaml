@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: walkearth
+      POSTGRES_USER: walkearth
+      POSTGRES_PASSWORD: walkearth-local
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U walkearth -d walkearth"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - route-db:/var/lib/postgresql/data
+volumes:
+  route-db:

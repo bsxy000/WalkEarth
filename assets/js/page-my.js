@@ -5,6 +5,62 @@
   'use strict';
   const WE = global.WE, util = WE.util, geo = WE.geo;
 
+  function fingerprint(value) {
+    const bytes = new TextEncoder().encode(value);
+    const fallback = () => {
+      let a = 0x811c9dc5, b = 0x9e3779b9;
+      for (let i = 0; i < bytes.length; i++) {
+        a = Math.imul(a ^ bytes[i], 0x01000193);
+        b = Math.imul(b ^ bytes[i], 0x85ebca6b);
+      }
+      return `fallback:${bytes.length}:${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+    };
+    if (!global.crypto?.subtle) return Promise.resolve(fallback());
+    return global.crypto.subtle.digest('SHA-256', bytes).then(hash =>
+      'sha256:' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+    ).catch(fallback);
+  }
+
+  function trackVariants(points, source) {
+    const variants = [points];
+    if (source === 'kml') {
+      // 旧记录可能是在另一个 KML 坐标系选项下导入，比较原坐标及两种转换结果。
+      variants.push(geo.convertTrack(points, 'gcj'));
+      variants.push(geo.convertTrack(points, 'wgs'));
+    }
+    return variants;
+  }
+
+  async function trackFingerprints(points, source) {
+    const variants = trackVariants(points, source);
+    const hashes = await Promise.all(variants.map(variant => {
+      const normalized = variant.map(point => [
+        Number(point[0].toFixed(5)),
+        Number(point[1].toFixed(5)),
+        Number.isFinite(point[2]) ? Number(point[2].toFixed(1)) : null
+      ]);
+      return fingerprint(JSON.stringify(normalized));
+    }));
+    return new Set(hashes);
+  }
+
+  async function findDuplicateTrack(tracks, points, source) {
+    // 文件指纹可拦截字节完全相同的文件；轨迹指纹也覆盖旧记录及坐标系不同的重复导入。
+    const candidates = tracks.filter(track =>
+      ['gpx', 'kml'].includes(track.source)
+      && Array.isArray(track.points)
+      && track.points.length === points.length
+    );
+    if (!candidates.length) return null;
+
+    const candidateHashes = await trackFingerprints(points, source);
+    for (const track of candidates) {
+      const existingHashes = await trackFingerprints(track.points, track.source);
+      if (Array.from(candidateHashes).some(hash => existingHashes.has(hash))) return track;
+    }
+    return null;
+  }
+
   function seed() {
     if (localStorage.getItem(WE.storage.key) === null) {
       const a = geo.generateTrack({ center: [120.12, 30.25], distance: 12.4, gain: 620, shape: 'loop', seed: 55, n: 180, baseEle: 80 });
@@ -134,17 +190,34 @@
     function importFile(file) {
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
+          const content = String(reader.result || '');
+          const fileHash = await fingerprint(content);
+          const existingTracks = WE.storage.read();
+          const sameFile = existingTracks.find(track => track.fileHash === fileHash);
+          if (sameFile) {
+            WE.toast(`文件已存在：「${sameFile.name || sameFile.fileName || file.name}」`);
+            return;
+          }
+
           const coordSel = util.$('#myCoord');
           const coordSystem = coordSel ? coordSel.value : 'gcj02';
-          const parsed = geo.parseTrack(reader.result, file.name, coordSystem);
-          const gain = geo.gainOf(parsed.points);
+          const parsed = geo.parseTrack(content, file.name, coordSystem);
           const ext = (file.name.split('.').pop() || '').toLowerCase();
+          const source = ext === 'kml' ? 'kml' : 'gpx';
+          const sameTrack = await findDuplicateTrack(existingTracks, parsed.points, source);
+          if (sameTrack) {
+            WE.toast(`相同轨迹已存在：「${sameTrack.name || sameTrack.fileName || file.name}」`);
+            return;
+          }
+
+          const gain = geo.gainOf(parsed.points);
           WE.storage.add({
             id: 'mine_' + Date.now(), name: parsed.name, city: '导入',
             points: parsed.points, distance: +(geo.distanceOf(parsed.points) / 1000).toFixed(1),
-            gain, credit: parsed.credit, date: Date.now(), source: ext === 'kml' ? 'kml' : 'gpx'
+            gain, credit: parsed.credit, date: Date.now(), source,
+            fileName: file.name, fileHash
           });
           render(); WE.toast(`已导入「${parsed.name}」· ${parsed.points.length} 个航点（${ext.toUpperCase()}）`);
         } catch (e) { WE.toast('导入失败：' + e.message); }
