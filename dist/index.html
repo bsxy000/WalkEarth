@@ -1,16 +1,24 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+  <!-- 由 tools/publish-static.py 从仓库根目录生成：无 WorkBuddy 代理，SDK 不含 Key。上线如需 Key，请用临时构建注入，不要把 Key 写入本文件。 -->
+
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#ffffff" />
   <title>行迹 WalkEarth · 找到有人走过的路</title>
   <meta name="description" content="行迹 WalkEarth —— 中文徒步轨迹平台。地图、数据与动作同屏，发现路线、跟随轨迹、记录分享。" />
 
-  <link rel="icon" type="image/png" href="/assets/walkearth-logo.png?v=20261126" />
-  <link rel="apple-touch-icon" href="/assets/walkearth-logo.png?v=20261126" />
-  <link rel="stylesheet" href="/assets/css/app.css?v=20261128-story-destinations-v1" />
-  <script src="https://map.qq.com/api/gljs?v=1.exp&key=TUSBZ-7RELG-FATQK-QFSZW-7BYLZ-WPBDZ"></script>
+  <link rel="icon" type="image/png" href="./assets/walkearth-logo.png?v=20261126" />
+  <link rel="apple-touch-icon" href="./assets/walkearth-logo.png?v=20261126" />
+  <link rel="stylesheet" href="./assets/css/app.css?v=20261201-story-gallery-drag" />
+
+  <!--
+    WorkBuddy 预览会填充下方本地代理配置。
+    自行部署可通过发布脚本为腾讯地图 SDK 配置站点专用 Key。
+    普通本地预览直接显示轨迹示意图。
+  -->
+  <script src="https://map.qq.com/api/gljs?v=1.exp" type="application/x-walkearth-map" id="tencentMapSdk"></script>
 </head>
 <body>
   <!-- ============ 顶部导航 ============ -->
@@ -82,18 +90,18 @@
   <div class="modal-root" id="modalRoot" hidden></div>
 
   <!-- 核心工具 → 数据 → 地图 → 页面 → 路由 -->
-  <script src="/assets/js/core.js?v=20261128-track-dedup"></script>
-  <script src="/assets/js/data.js"></script>
-  <script src="/assets/js/afcd-trails.js"></script>
-  <script src="/assets/js/routes-extra.js"></script>
-  <script src="/assets/js/map.js"></script>
-  <script src="/assets/js/page-search.js"></script>
-  <script src="/assets/js/scenery.js?v=20261128-route-gallery-v2"></script>
-  <script src="/assets/js/page-detail.js?v=20261128-route-api-v1"></script>
-  <script src="/assets/js/page-workbench.js"></script>
-  <script src="/assets/js/page-my.js?v=20261128-track-dedup-v2"></script>
-  <script src="/assets/js/destination-stories.js?v=20261128-route-gallery-v1"></script>
-  <script src="/assets/js/page-share.js?v=20261128-story-destinations-v1"></script>
-  <script src="/assets/js/app.js"></script>
+  <script src="./assets/js/core.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/data.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/afcd-catalog.js?v=20261130-catalog-v1"></script>
+  <script src="./assets/js/routes-extra.js"></script>
+  <script src="./assets/js/map.js?v=20261201-map-auth"></script>
+  <script src="./assets/js/page-search.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/scenery.js?v=20261128-route-gallery-v2"></script>
+  <script src="./assets/js/page-detail.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/page-workbench.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/page-my.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/destination-stories.js?v=20261128-route-gallery-v1"></script>
+  <script src="./assets/js/page-share.js?v=20261201-story-gallery-drag"></script>
+  <script src="./assets/js/app.js?v=20261201-map-auth"></script>
 </body>
 </html>

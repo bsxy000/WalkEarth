@@ -3,6 +3,9 @@
 Download the Hiking Trails in Country Parks MapServer layer 0 with the query
 where=1=1, outFields=*, outSR=4326, geometryPrecision=6, f=geojson.
 Run python tools/import_afcd.py downloaded.geojson from any directory.
+This writes assets/js/afcd-catalog.js (metadata + preview points only) and
+assets/tracks/afcd/*.gpx+*.kml. Full geometry is loaded on demand from those files.
+To split an existing assets/js/afcd-trails.js: python tools/import_afcd.py --from-js
 """
 
 import argparse
@@ -33,6 +36,52 @@ SEARCH_CHARS = str.maketrans({
     "東": "东", "長": "长", "圍": "围", "荔": "荔", "衞": "卫", "衛": "卫",
     "灣": "湾", "島": "岛", "徑": "径"
 })
+
+
+def simplify_points(points, max_points=32):
+    if len(points) <= max_points:
+        return points
+    last = len(points) - 1
+    out = [points[round(i * last / (max_points - 1))] for i in range(max_points - 1)]
+    out.append(points[last])
+    return out
+
+
+def bbox_of(points):
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def catalog_row(trail):
+    points = trail["points"]
+    row = {k: trail[k] for k in ("key", "alias", "name", "en", "start", "end", "region",
+                                 "kind", "grade", "difficulty", "distance") if k in trail}
+    row["preview"] = simplify_points(points, 32)
+    row["pointCount"] = len(points)
+    row["bbox"] = bbox_of(points)
+    return row
+
+
+def write_catalog_js(catalog, dest=None):
+    dest = dest or (ASSETS / "js" / "afcd-catalog.js")
+    rows = ",\n".join(json.dumps(catalog_row(trail), ensure_ascii=False, separators=(",", ":"))
+                      for trail in catalog)
+    dest.write_text(f"/* {CREDIT} */\nWE.data.addAfcdTrails([\n{rows}\n]);\n", encoding="utf-8")
+    stale = dest.with_name("afcd-trails.js")
+    if stale.exists() and stale.resolve() != dest.resolve():
+        stale.unlink()
+    return dest
+
+
+def load_catalog_from_js(path):
+    text = path.read_text(encoding="utf-8")
+    marker = "WE.data.addAfcdTrails("
+    start = text.find(marker)
+    end = text.rfind(");")
+    if start < 0 or end < 0:
+        raise ValueError(f"Cannot parse AFCD catalog from {path}")
+    return json.loads(text[start + len(marker):end])
 
 
 def build(snapshot):
@@ -77,13 +126,33 @@ def build(snapshot):
     if not catalog:
         raise ValueError("No matching single-part trails")
     catalog.sort(key=lambda trail: trail["key"])
-    rows = ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in catalog)
-    (ASSETS / "js" / "afcd-trails.js").write_text(
-        f"/* {CREDIT} */\nWE.data.addAfcdTrails([\n{rows}\n]);\n", encoding="utf-8")
-    print(f"{len(catalog)} trails, {sum(len(t['points']) for t in catalog)} points")
+    dest = write_catalog_js(catalog)
+    print(f"{len(catalog)} trails, {sum(len(t['points']) for t in catalog)} points -> {dest}")
+
+
+def split_from_js(path):
+    trails = load_catalog_from_js(path)
+    if not trails or "points" not in trails[0]:
+        raise ValueError("JS catalog does not contain full track points to split")
+    catalog = []
+    for trail in trails:
+        if "key" not in trail or "points" not in trail:
+            raise ValueError("Each trail needs key and points")
+        catalog.append(trail)
+    catalog.sort(key=lambda trail: trail["key"])
+    dest = write_catalog_js(catalog)
+    print(f"Split {len(catalog)} trails, {sum(len(t['points']) for t in catalog)} points -> {dest}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("snapshot", type=Path)
-    build(json.loads(parser.parse_args().snapshot.read_bytes()))
+    parser.add_argument("snapshot", type=Path, nargs="?", help="AFCD GeoJSON snapshot")
+    parser.add_argument("--from-js", type=Path, nargs="?", const=ASSETS / "js" / "afcd-trails.js",
+                        help="Rebuild the metadata catalog from an existing full-geometry JS file")
+    args = parser.parse_args()
+    if args.from_js:
+        split_from_js(args.from_js)
+    elif args.snapshot:
+        build(json.loads(args.snapshot.read_bytes()))
+    else:
+        parser.error("Provide a GeoJSON snapshot or --from-js")

@@ -201,6 +201,80 @@
     });
   }
 
+  function articlePhotos(photos) {
+    if (!photos.length) return '';
+    const multiple = photos.length > 1;
+    const sizes = multiple ? '(max-width: 700px) 80vw, 410px' : '(max-width: 750px) 100vw, 720px';
+    const controls = multiple ? `<div class="destination-reader-gallery-controls">
+      <button class="btn btn-ghost btn-sm" type="button" data-photo-step="-1" aria-label="上一张照片" aria-controls="storyPhotoStrip">←</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-photo-step="1" aria-label="下一张照片" aria-controls="storyPhotoStrip">→</button>
+    </div>` : '';
+    return `<section class="destination-reader-gallery" aria-labelledby="storyPhotosTitle">
+      <div class="destination-reader-gallery-head"><h2 id="storyPhotosTitle">故事照片</h2>${controls}</div>
+      <div id="storyPhotoStrip" class="destination-reader-photo-strip${multiple ? ' is-scrollable' : ''}"${multiple ? ' tabindex="0" role="group" aria-label="照片卡片，可横向滚动"' : ''}>
+        ${photos.map(photo => `<figure>${photoImage(photo, '', sizes)}
+          <figcaption><strong>${util.esc(photo.caption || photo.place)}</strong>${photoCredits(photo)}</figcaption>
+        </figure>`).join('')}
+      </div>
+    </section>`;
+  }
+
+  function bindArticlePhotos(host) {
+    const strip = util.$('.destination-reader-photo-strip.is-scrollable', host);
+    if (!strip) return;
+    const [previous, next] = util.$$('[data-photo-step]', host);
+    let drag = null;
+    let suppressClick = false;
+    const moveDrag = event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const delta = event.clientX - drag.startX;
+      if (!drag.moved && Math.abs(delta) > 4) drag.moved = true;
+      if (!drag.moved) return;
+      strip.scrollLeft = drag.startScrollLeft - delta;
+      event.preventDefault();
+    };
+    const finishDrag = event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      if (drag.moved) {
+        suppressClick = true;
+        window.setTimeout(() => { suppressClick = false; }, 0);
+      }
+      drag = null;
+      strip.classList.remove('is-dragging');
+      window.removeEventListener('pointermove', moveDrag);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+    };
+    const update = () => {
+      previous.setAttribute('aria-disabled', strip.scrollLeft <= 1);
+      next.setAttribute('aria-disabled', strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 1);
+    };
+    [previous, next].forEach(button => button.addEventListener('click', () => {
+      if (button.getAttribute('aria-disabled') === 'true') return;
+      const [first, second] = strip.children;
+      const step = second.getBoundingClientRect().left - first.getBoundingClientRect().left;
+      strip.scrollBy({ left: Number(button.dataset.photoStep) * step,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    }));
+    strip.addEventListener('scroll', update, { passive: true });
+    strip.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || event.pointerType === 'touch') return;
+      drag = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: strip.scrollLeft, moved: false };
+      strip.classList.add('is-dragging');
+      window.addEventListener('pointermove', moveDrag, { passive: false });
+      window.addEventListener('pointerup', finishDrag);
+      window.addEventListener('pointercancel', finishDrag);
+    });
+    strip.addEventListener('dragstart', event => event.preventDefault());
+    strip.addEventListener('click', event => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+    update();
+  }
+
   function browseStoryArticle(params) {
     const route = WE.data.getById(params.article);
     const app = util.$('#app');
@@ -210,24 +284,11 @@
     }
     const destination = destinationFor(route);
     app.innerHTML = '<div class="page destination-story-reader"><p class="destination-loading" role="status">正在加载路线照片…</p></div>';
+    const host = util.$('.destination-story-reader', app);
     WE.scenery.load().then(catalog => {
-      const host = util.$('.destination-story-reader', app);
-      if (!host || !host.isConnected) return;
-      const photos = WE.scenery.select(catalog, route).slice(0, 3);
+      if (!host.isConnected) return;
+      const photos = WE.scenery.select(catalog, route, { limit: Infinity });
       const story = storyFor(route, photos);
-      const heroPhoto = photos[0];
-      const hero = heroPhoto
-        ? '<div class="destination-reader-hero">' + photoImage(heroPhoto, '', '(max-width: 900px) 100vw, 80vw') +
-          '<div class="destination-reader-hero-shade"></div><div class="destination-reader-hero-copy">' +
-          '<a href="#/share?destination=' + encodeURIComponent(destination) + '">‹ ' + util.esc(destination) +
-          '</a><span class="story-editor-mark">' + (curatedStories.has(route.id) ? (route.source === 'demo' ? '风景专题 · 示例路线' : '风景专题') : route.source === 'demo' ? '示例路线' : '路线记录') +
-          '</span><h1>' + util.esc(story.title) + '</h1><p>' +
-          util.esc(story.dek || route.location || destination) + '</p><span class="destination-reader-hero-photo-label">图注 · ' +
-          util.esc(heroPhoto.caption || heroPhoto.place) + '</span></div></div>' : '';
-      const extraPhotos = photos.length > 1 ? '<div class="destination-reader-gallery">' +
-        photos.slice(1).map(photo => '<figure>' + photoImage(photo, '', '(max-width: 700px) 100vw, 42vw') +
-          '<figcaption><strong>' + util.esc(photo.caption || photo.place) + '</strong>' + photoCredits(photo) +
-          '</figcaption></figure>').join('') + '</div>' : '';
       const references = (story.references || []).map(item =>
         '<li><a href="' + util.esc(item.url) + '" target="_blank" rel="noopener noreferrer">' +
         util.esc(item.label) + '</a></li>').join('');
@@ -237,9 +298,11 @@
         ['数据类型', route.source === 'afcd' ? '公开步道轨迹' : route.source === 'demo' ? '示例轨迹' : '路线轨迹']
       ];
       const back = '#/share?destination=' + encodeURIComponent(destination);
-      host.innerHTML = hero + '<article class="destination-reader-layout"><main class="destination-reader-main">' +
+      host.innerHTML = '<article class="destination-reader-layout"><main class="destination-reader-main">' +
         '<nav class="destination-breadcrumb" aria-label="面包屑"><a href="#/share">行程故事</a><span>/</span>' +
         '<a href="' + back + '">' + util.esc(destination) + '</a></nav>' +
+        '<header class="destination-reader-heading"><h1>' + util.esc(story.title) + '</h1><p>' +
+        util.esc(story.dek || route.location || destination) + '</p></header>' + articlePhotos(photos) +
         '<p class="destination-reader-intro">' + util.esc(story.intro) + '</p>' +
         '<div class="destination-reader-byline"><span>' +
         (curatedStories.has(route.id) ? (route.source === 'demo' ? 'WALK EARTH · 风景资料专题 · 示例轨迹' : 'WALK EARTH · 编辑整理') : route.source === 'demo' ? 'WALK EARTH · 示例路线，非实测记录' : 'WALK EARTH · 路线目录') +
@@ -247,7 +310,7 @@
         (story.sections || []).map((section, index) => '<section class="destination-reader-section">' +
           '<span class="destination-section-index">' + String(index + 1).padStart(2, '0') + ' · ' +
           util.esc(section.tag || '途中观察') + '</span><h2>' + util.esc(section.title) + '</h2><p>' +
-          util.esc(section.body) + '</p></section>').join('') + extraPhotos +
+          util.esc(section.body) + '</p></section>').join('') +
         '<section class="destination-source-block"><h2>资料与影像来源</h2>' +
         (references ? '<ul>' + references + '</ul>' : '<p>本条记录依据路线目录整理，路线来源详见下方官方数据标注。</p>') +
         photos.map(photo => '<p class="destination-image-credit"><strong>' + util.esc(photo.place) +
@@ -260,6 +323,7 @@
         facts.map(([label, value]) => '<div><dt>' + util.esc(label) + '</dt><dd>' + util.esc(value) + '</dd></div>').join('') +
         '</dl><div class="destination-reader-map">' + WE.art.trackColored(route.points, route.surfaces, 560, 260) +
         '</div><p>地图用于路线概览；现场开放状况与行走条件请以管理方最新信息为准。</p></aside></article>';
+      bindArticlePhotos(host);
     });
   }
 
@@ -276,6 +340,17 @@
         app.innerHTML = '<div class="page my-page"><div class="empty-state"><h2>当前浏览器没有这条轨迹</h2><p>请向分享者索取导出的故事文件。</p><a href="#/my-tracks">我的轨迹</a></div></div>';
         return;
       }
+    }
+    if (mine && mine.source === 'follow' && mine.routeId && !(mine.points && mine.points.length)) {
+      const catalogRoute = WE.data.getById(mine.routeId);
+      if (catalogRoute && !WE.data.hasFullTrack(catalogRoute)) {
+        app.innerHTML = '<div class="page my-page"><div class="empty-state">正在加载路线轨迹…</div></div>';
+        WE.data.ensureTrack(catalogRoute).then(() => WE.pages.share(params)).catch(() => {
+          app.innerHTML = '<div class="page my-page"><div class="empty-state"><h2>无法加载这条跟随路线的轨迹</h2><a href="#/my-tracks">返回我的轨迹</a></div></div>';
+        });
+        return;
+      }
+      if (catalogRoute) mine = Object.assign({}, mine, { points: catalogRoute.points, surfaces: catalogRoute.surfaces || mine.surfaces, credit: mine.credit || catalogRoute.credit });
     }
     if (mine) {
       route = { id: mine.id, name: mine.name, location: mine.city, distance: mine.distance, gain: mine.gain, points: mine.points, credit: mine.credit, surfaces: mine.surfaces, photos: [
@@ -295,6 +370,10 @@
       };
     }
     if (!route) { app.innerHTML = '<div class="page my-page"><div class="empty-state">找不到分享内容</div></div>'; return; }
+    if (!route.points || route.points.length < 2) {
+      app.innerHTML = '<div class="page my-page"><div class="empty-state"><h2>这条记录没有可展示的轨迹点</h2><a href="#/my-tracks">返回我的轨迹</a></div></div>';
+      return;
+    }
 
     const gainText = route.gain == null ? '未提供' : route.gain + ' m';
     const maxElevation = route.points.reduce((max, p) => Number.isFinite(p[2]) ? Math.max(max, p[2]) : max, -Infinity);

@@ -12,11 +12,11 @@
 python tools/import_afcd.py hiking-trails.geojson
 ```
 
-脚本生成 `assets/js/afcd-trails.js` 和 `assets/tracks/afcd/` 下的文件。根入口直接加载这些资源。更新独立发布目录时，将这两处资源同步至 `dist/assets/` 的对应位置。原有 9 条程序生成的路线在界面中标为模拟轨迹。
+脚本生成 `assets/js/afcd-catalog.js`（目录元数据与预览点）以及 `assets/tracks/afcd/` 下的 GPX/KML。根入口只加载目录，完整航点在详情或地图需要时再读取对应 GPX，也可走路线 API。不要把完整航点数组写回首屏 JS。更新独立发布目录时，在仓库根目录运行 `python tools/publish-static.py`，由根目录 `index.html` 与 `assets/` 生成 `dist/`。原有程序生成的路线在界面中醒目标为非实测/模拟轨迹。
 
 ## KML / KMZ 转换工具
 
-转换器输出的路线通过 `WE.data.addRoutes(extra)` 接入路线库，详情页所需字段会统一补齐。坐标或海拔缺失时保留为空。评分、热度和路面数据不会由文件大小或猜测值生成。生成脚本会同时写入 `assets/js/routes-extra.js` 和 `dist/assets/js/routes-extra.js`，页面入口已预留加载位置；路线详情支持 GPX、KML 与 GeoJSON 导出。
+转换器输出的路线通过 `WE.data.addRoutes(extra)` 接入路线库，详情页所需字段会统一补齐。坐标或海拔缺失时保留为空。评分、热度、用时、难度和路面数据不会由文件大小或估算值生成；如需这些字段，请在 `heat.csv` 中显式提供。生成脚本只写入 `assets/js/routes-extra.js`，页面入口已预留加载位置。需要独立 `dist/` 快照时再运行 `python tools/publish-static.py`。路线详情支持 GPX、KML 与 GeoJSON 导出。
 
 两步路页面可能要求登录或验证。请勿绕过站点验证或自动抓取。站点用户协议限制复制、分发和重新发布平台材料；仅导入你拥有或获得明确再使用/再发布授权的轨迹，并在发布前遵守来源和授权要求。本工具仅处理本地 KML / KMZ 文件，不访问两步路服务器。
 
@@ -33,15 +33,15 @@ python tools/import_afcd.py hiking-trails.geojson
 在 `kml-input/` 里新建一个 `heat.csv`（UTF-8 编码），按如下格式填写：
 
 ```csv
-filename,name,city,province,heat,tags,desc,source_url,credit
-track123.kml,武功山反穿,萍乡,江西,2380,"高山草甸,日出,露营",经典反穿线路...,https://example.com/track/123,作者及授权说明
+filename,name,city,province,heat,tags,desc,source_url,credit,duration,difficulty,source
+track123.kml,武功山反穿,萍乡,江西,2380,"高山草甸,日出,露营",经典反穿线路...,https://example.com/track/123,作者及授权说明,9.5,hard,2bulu
 ```
 
 - `filename`：文件名（必填，用于和 KML 匹配）
 - `heat`：热度值（浏览量/收藏数），网站「热度最高」排序会用到
 - 其余字段省略时用 KML 内的名称或默认值填充；如有授权要求，请填写来源链接和署名
 
-> 不填 heat.csv 也能转换，未提供的热度与评分保持为空，不会从文件大小推算。
+> 不填 heat.csv 也能转换，未提供的热度、评分、用时与难度保持为空，不会从里程或爬升推算，也不会把来源默认写成两步路。
 
 ## 第三步：运行转换
 
@@ -57,11 +57,11 @@ python kml2routes.py
 python kml2routes.py --coord wgs84
 ```
 
-运行后会输出 `kml-output/routes-extra.js`，同步写入项目入口所加载的两份 `routes-extra.js`，并在终端列出每条线路的解析结果。
+运行后会输出 `kml-output/routes-extra.js`，并同步写入 `assets/js/routes-extra.js`，在终端列出每条线路的解析结果。
 
 ## 第四步：刷新网站
 
-转换器会自动更新源站与 `dist` 中的 `routes-extra.js`。刷新网站后，新路线会出现在发现列表和工作台，路线详情可下载 GPX、KML 与 GeoJSON。
+转换器会更新 `assets/js/routes-extra.js`。刷新网站后，新路线会出现在发现列表和工作台，路线详情可下载 GPX、KML 与 GeoJSON。若要刷新 `dist/`，再运行 `python tools/publish-static.py`。
 
 ## 第五步：部署到服务器
 

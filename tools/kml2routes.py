@@ -40,7 +40,6 @@ INPUT_DIR = os.path.join(HERE, "kml-input")
 OUTPUT_DIR = os.path.join(HERE, "kml-output")
 SITE_ROUTE_FILES = [
     os.path.join(ROOT_DIR, "assets", "js", "routes-extra.js"),
-    os.path.join(ROOT_DIR, "dist", "assets", "js", "routes-extra.js"),
 ]
 
 # ---------- GCJ-02 <-> WGS-84（与 core.js 同一套参数） ----------
@@ -248,8 +247,20 @@ def main():
             except ValueError:
                 heat = 0
             tags_raw = (meta.get("tags") or "").strip()
-            tags = [t.strip() for t in tags_raw.split(",") if t.strip()] or ["两步路轨迹"]
-            desc = (meta.get("desc") or "").strip() or ("来自两步路的户外轨迹，共 %.1f 公里，累计爬升 %d 米。" % (dist, gain))
+            tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+            if gain is None:
+                default_desc = "导入的户外轨迹，共 %.1f 公里。" % dist
+            else:
+                default_desc = "导入的户外轨迹，共 %.1f 公里，累计爬升 %d 米。" % (dist, gain)
+            desc = (meta.get("desc") or "").strip() or default_desc
+            duration_raw = (meta.get("duration") or "").strip()
+            try:
+                duration = float(duration_raw) if duration_raw else None
+            except ValueError:
+                duration = None
+            difficulty_raw = (meta.get("difficulty") or "").strip().lower()
+            difficulty = difficulty_raw if difficulty_raw in ("easy", "moderate", "hard", "unknown") else "unknown"
+            source = (meta.get("source") or "").strip() or "kml"
             routes.append({
                 "id": slugify(display_name, idx),
                 "name": display_name,
@@ -258,14 +269,14 @@ def main():
                 "location": ("%s · %s" % (province, city)) if province != city else city,
                 "distance": dist,
                 "gain": gain,
-                "duration": round(dist / 4.0 + gain / 500.0, 1) if gain is not None else None,
-                "difficulty": difficulty_of(dist, gain),
+                "duration": duration,
+                "difficulty": difficulty,
                 "rating": None,
                 "reviews": None,
                 "heat": heat,
                 "surfaceTypes": [],
                 "hasTrack": True,
-                "source": "2bulu",
+                "source": source,
                 "sourceUrl": (meta.get("source_url") or "").strip(),
                 "credit": (meta.get("credit") or "").strip() or "轨迹文件由用户导入；请确认原始路线的使用与转载授权。",
                 "desc": desc,
@@ -303,8 +314,8 @@ def main():
 
     print("\n[完成] 成功 %d 条，跳过 %d 条。" % (len(routes), len(errors)))
     print("[输出] %s" % out_path)
-    print("[网站资源] 已同步 assets/js/routes-extra.js 与 dist/assets/js/routes-extra.js")
-    print("\n刷新页面后，路线会出现在发现列表和工作台，并可下载 GPX、KML 与 GeoJSON。")
+    print("[网站资源] 已写入 assets/js/routes-extra.js（发布目录请再运行 python tools/publish-static.py）")
+    print("\n刷新页面后，路线会出现在发现列表和工作台，并可下载 GPX、KML 与 GeoJSON。未提供的用时与难度不会被估算写入。")
 
 
 if __name__ == "__main__":

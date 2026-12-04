@@ -118,7 +118,7 @@ ${pts}
   </Document>
 </kml>`;
   };
-  geo.parseGPX = function (text) {
+  geo.parseGPX = function (text, coordSystem) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.querySelector('parsererror')) throw new Error('GPX 文件解析失败');
     const nodes = Array.prototype.slice.call(doc.getElementsByTagName('trkpt')).concat(Array.prototype.slice.call(doc.getElementsByTagName('rtept')));
@@ -133,7 +133,9 @@ ${pts}
     if (pts.length < 2) throw new Error('GPX 中至少需要两个有效轨迹点');
     const nameEl = doc.getElementsByTagName('name')[0];
     const credit = doc.querySelector('metadata > desc')?.textContent;
-    return { credit, name: nameEl ? nameEl.textContent : '导入的轨迹', points: pts };
+    const system = coordSystem || 'wgs84';
+    const out = system === 'gcj02' ? geo.convertTrack(pts, 'wgs') : pts;
+    return { credit, name: nameEl ? nameEl.textContent : '导入的轨迹', points: out, coordSystem: system };
   };
 
   /* ---------------- KML / KMZ ----------------
@@ -188,8 +190,8 @@ ${pts}
     else if (head.indexOf('<coordinates') >= 0) kind = 'kml';
     else if (head.indexOf('<trkpt') >= 0 || head.indexOf('<gpx') >= 0) kind = 'gpx';
     if (kind === 'kmz') throw new Error('KMZ 是压缩包，请先用解压工具取出其中的 doc.kml 后导入');
-    if (kind === 'kml') return geo.parseKML(text, coordSystem);
-    if (kind === 'gpx') return geo.parseGPX(text);
+    if (kind === 'kml') return geo.parseKML(text, coordSystem || 'gcj02');
+    if (kind === 'gpx') return geo.parseGPX(text, coordSystem || 'wgs84');
     throw new Error('无法识别文件格式，请导入 .gpx 或 .kml 文件');
   };
 
@@ -199,6 +201,30 @@ ${pts}
   geo.gainOf = function (points) {
     if (!points.every(p => Number.isFinite(p[2]))) return null;
     return Math.round(points.reduce((sum, p, i) => i ? sum + Math.max(0, p[2] - points[i - 1][2]) : 0, 0));
+  };
+  /** 抽稀轨迹点，供缩略图等轻量展示，避免投影完整航点数组。 */
+  geo.samplePoints = function (points, max) {
+    if (!points || points.length <= 1) return points || [];
+    const limit = Math.max(2, max || 48);
+    if (points.length <= limit) return points;
+    const out = [];
+    const last = points.length - 1;
+    for (let i = 0; i < limit - 1; i++) out.push(points[Math.round(i * last / (limit - 1))]);
+    out.push(points[last]);
+    return out;
+  };
+  geo.boundsOf = function (points) {
+    if (!points || !points.length) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    points.forEach(p => {
+      minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
+      minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]);
+    });
+    return [minX, minY, maxX, maxY];
+  };
+  geo.bboxIntersects = function (bbox, view) {
+    if (!bbox || !view) return false;
+    return bbox[0] <= view[2] && bbox[2] >= view[0] && bbox[1] <= view[3] && bbox[3] >= view[1];
   };
   geo.distanceOf = function (points) {
     let d = 0;
@@ -355,7 +381,11 @@ ${pts}
   /** 单色轨迹缩略图 SVG */
   art.trackThumb = function (points, w, h, color, bg) {
     const W = w || 400, H = h || 300;
-    const proj = geo.project(points, W, H, 22);
+    const sampled = geo.samplePoints(points, 48);
+    if (!sampled || sampled.length < 2) {
+      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><rect width="${W}" height="${H}" fill="${bg || '#e9f1ea'}"/></svg>`;
+    }
+    const proj = geo.project(sampled, W, H, 22);
     const step = Math.max(1, Math.ceil(proj.length / 1200));
     let d = '';
     for (let i = 0; i < proj.length; i += step) d += (d ? ' L' : 'M') + proj[i][0].toFixed(1) + ' ' + proj[i][1].toFixed(1);
@@ -460,6 +490,22 @@ ${pts}
   };
 
   /* ---------------- 本地存储 ---------------- */
+  function storageQuotaError(err) {
+    return !!(err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22));
+  }
+  function storageWrite(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (err) {
+      const message = storageQuotaError(err)
+        ? '本地存储空间不足，无法保存。请删除部分轨迹后重试。'
+        : '保存失败：浏览器存储不可用';
+      if (typeof WE.toast === 'function') WE.toast(message);
+      else console.warn(message);
+      return false;
+    }
+  }
   WE.storage = {
     key: 'walkearth_tracks_v1',
     favoriteIds() {
@@ -471,13 +517,20 @@ ${pts}
     toggleFavorite(id) {
       const ids = new Set(this.favoriteIds());
       if (ids.has(id)) ids.delete(id); else ids.add(id);
-      localStorage.setItem('walkearth_favorites', JSON.stringify([...ids]));
-      return ids.has(id);
+      return storageWrite('walkearth_favorites', JSON.stringify([...ids])) ? ids.has(id) : null;
     },
-    read() { try { return JSON.parse(localStorage.getItem(this.key) || '[]'); } catch (e) { return []; } },
-    write(list) { localStorage.setItem(this.key, JSON.stringify(list)); },
-    add(track) { const l = this.read(); l.unshift(track); this.write(l); },
-    remove(id) { this.write(this.read().filter(t => t.id !== id)); }
+    isUninitialized() {
+      try { return localStorage.getItem(this.key) === null; } catch { return false; }
+    },
+    read() {
+      try {
+        const tracks = JSON.parse(localStorage.getItem(this.key));
+        return Array.isArray(tracks) ? tracks.filter(t => t && typeof t === 'object') : [];
+      } catch { return []; }
+    },
+    write(list) { return storageWrite(this.key, JSON.stringify(list)); },
+    add(track) { const l = this.read(); l.unshift(track); return this.write(l); },
+    remove(id) { return this.write(this.read().filter(t => t.id !== id)); }
   };
 
 })(window);

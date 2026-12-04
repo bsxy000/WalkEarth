@@ -45,7 +45,10 @@ def track_geojson(gpx):
 
 
 def import_routes(conn, all_routes):
-    text = (ROOT / "assets/js/afcd-trails.js").read_text(encoding="utf-8")
+    catalog_path = ROOT / "assets/js/afcd-catalog.js"
+    if not catalog_path.exists():
+        catalog_path = ROOT / "assets/js/afcd-trails.js"
+    text = catalog_path.read_text(encoding="utf-8")
     catalog = json.loads(text.split("WE.data.addAfcdTrails(", 1)[1].rsplit(");", 1)[0])
     for item in catalog:
         key = item["key"]

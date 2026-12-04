@@ -5,14 +5,31 @@
   'use strict';
   const WE = global.WE, util = WE.util, data = WE.data;
 
-  const state = {
-    q: '', distance: 30, gain: 2000, duration: 12,
+  const defaultState = () => ({
+    q: '', distance: null, gain: null, duration: null,
     difficulty: 'all', hasTrack: false, officialOnly: false, favoritesOnly: false, city: '', surfaces: [],
     sort: 'recommend', hoverId: null, selectedId: null
-  };
+  });
+  const state = defaultState();
+  const rangeFilters = [
+    { key: 'distance', label: '距离上限', min: 2, max: 30, step: 1, format: v => v + ' km' },
+    { key: 'gain', label: '累计爬升', min: 100, max: 2000, step: 50, format: v => v + ' m' },
+    { key: 'duration', label: '预计耗时', min: 1, max: 12, step: 0.5, format: v => util.fmtH(v) }
+  ];
   const diffLabel = { easy: '轻松', moderate: '适中', hard: '困难', unknown: '未提供' };
   const diffColor = { easy: '#4db894', moderate: '#3d7ff2', hard: '#e2584e', unknown: '#87928b' };
   let map = null, listEl = null, countEl = null;
+
+  function rangeFilterHTML({ key, label, min, max, step, format }) {
+    const largest = data.routes.reduce((limit, r) => Number.isFinite(r[key]) ? Math.max(limit, r[key]) : limit, max);
+    const unlimited = Math.ceil(largest / step) * step + step;
+    const value = state[key];
+    const display = value === null ? '不限' : format(value);
+    return `<div class="filter-group">
+      <div class="filter-group-title"><label for="range-${key}">${label}</label><span class="val" id="range-${key}-value">${display}</span></div>
+      <div class="range-row"><input type="range" id="range-${key}" min="${min}" max="${unlimited}" step="${step}" value="${value ?? unlimited}" aria-valuetext="${display}"/></div>
+    </div>`;
+  }
 
   function popularCities(limit = 10) {
     const scores = new Map();
@@ -54,6 +71,7 @@
     else if (state.sort === 'rating') list = list.slice().sort((a, b) => (b.rating ?? -Infinity) - (a.rating ?? -Infinity));
     else if (state.sort === 'gain') list = list.slice().sort((a, b) => (b.gain ?? -Infinity) - (a.gain ?? -Infinity));
     else if (state.sort === 'hot') list = list.slice().sort((a, b) => (b.heat || b.reviews || 0) - (a.heat || a.reviews || 0));
+    else list = list.slice().sort((a, b) => data.recommendScore(b) - data.recommendScore(a) || a.name.localeCompare(b.name, 'zh-CN'));
     return list;
   }
 
@@ -63,10 +81,15 @@
     const activeId = state.selectedId || state.hoverId;
     const activeRoute = list.find(r => r.id === activeId);
     if (activeRoute && !show.includes(activeRoute)) show.push(activeRoute);
+    if (activeRoute && state.selectedId === activeRoute.id && !data.hasFullTrack(activeRoute)) {
+      data.ensureTrack(activeRoute).then(loaded => {
+        if (state.selectedId === loaded.id && data.hasFullTrack(loaded)) renderMap(filtered());
+      }).catch(() => {});
+    }
     const tracks = show.map(r => {
       const active = activeId === r.id;
       return {
-        points: r.points,
+        points: active && data.hasFullTrack(r) ? r.points : data.displayPoints(r),
         // 选中/悬停的路线用深绿加粗描白边，其余淡化，形成清晰高亮
         color: active ? '#0d4536' : diffColor[r.difficulty],
         width: active ? 10 : (state.selectedId ? 3.5 : 5),
@@ -80,14 +103,29 @@
     // 注意：从完整 list 查找选中项，而非仅前 10 条（列表渲染全部结果，点第 11 条以后也要能定位）
     if (state.selectedId) {
       const sel = list.find(r => r.id === state.selectedId);
-      if (sel) map.focus(sel.points);
+      if (sel) map.focus(data.hasFullTrack(sel) ? sel.points : data.displayPoints(sel));
     } else if (show.length) {
-      map.focusAll ? map.focusAll() : map.focus(show[0].points);
+      map.focusAll ? map.focusAll() : map.focus(data.displayPoints(show[0]));
     }
   }
 
+  function sectionOf(r) {
+    if (r.featured || r.source === 'demo') return 'featured';
+    if (r.source === 'afcd') return 'official';
+    return 'other';
+  }
+  function renderList(list) {
+    if (state.sort !== 'recommend') return list.map(itemHTML).join('');
+    const titles = { featured: '精选与演示路线', official: '香港渔护署公开步道', other: '其他路线' };
+    const order = ['featured', 'official', 'other'];
+    const groups = { featured: [], official: [], other: [] };
+    list.forEach(r => groups[sectionOf(r)].push(r));
+    return order.filter(key => groups[key].length).map(key =>
+      `<div class="list-section-title">${titles[key]} · ${groups[key].length}</div>` + groups[key].map(itemHTML).join('')
+    ).join('');
+  }
   function itemHTML(r) {
-    const thumb = WE.art.trackThumb(r.points, 176, 176, diffColor[r.difficulty], '#eaf2ec');
+    const thumb = WE.art.trackThumb(data.displayPoints(r), 176, 176, diffColor[r.difficulty], '#eaf2ec');
     const selected = state.selectedId === r.id;
     return `<article class="route-item ${selected ? 'selected' : ''} ${state.hoverId === r.id ? 'hovering' : ''}" data-id="${r.id}" tabindex="0" role="button" aria-pressed="${selected}">
       <div class="route-thumb">${thumb}${r.featured ? '<span class="thumb-badge">精选</span>' : ''}</div>
@@ -116,7 +154,7 @@
     if (countEl) countEl.innerHTML = `已找到 <span class="count">${list.length}</span> 条路线`;
     if (listEl) {
       listEl.innerHTML = list.length
-        ? list.map(itemHTML).join('')
+        ? renderList(list)
         : `<div class="empty-state">${WE.icon('route', 38)}<div class="h3" style="margin-bottom:6px">没有匹配的路线</div><div class="tiny">试试更换关键词，或放宽距离、爬升和耗时条件</div></div>`;
       bindItems();
     }
@@ -193,18 +231,7 @@
           </div>
 
           <div class="filter-scroll">
-            <div class="filter-group">
-              <div class="filter-group-title"><span>距离上限</span><span class="val" id="distVal">${state.distance} km</span></div>
-              <div class="range-row"><input type="range" id="distR" min="2" max="30" step="1" value="${state.distance}"/></div>
-            </div>
-            <div class="filter-group">
-              <div class="filter-group-title"><span>累计爬升</span><span class="val" id="gainVal">${state.gain} m</span></div>
-              <div class="range-row"><input type="range" id="gainR" min="100" max="2000" step="50" value="${state.gain}"/></div>
-            </div>
-            <div class="filter-group">
-              <div class="filter-group-title"><span>预计耗时</span><span class="val" id="durVal">${util.fmtH(state.duration)}</span></div>
-              <div class="range-row"><input type="range" id="durR" min="1" max="12" step="0.5" value="${state.duration}"/></div>
-            </div>
+            ${rangeFilters.map(rangeFilterHTML).join('')}
             <div class="filter-group">
               <div class="filter-group-title"><span>难度</span></div>
               <div class="seg" id="diffSeg">
@@ -283,17 +310,15 @@
       refresh();
     }));
 
-    const bindRange = (id, key, valId, fmt) => {
-      const el = util.$(id), out = util.$(valId);
+    rangeFilters.forEach(({ key, format }) => {
+      const el = util.$('#range-' + key), out = util.$('#range-' + key + '-value');
       el.addEventListener('input', () => {
-        state[key] = parseFloat(el.value);
-        out.textContent = fmt(state[key]);
+        state[key] = el.value === el.max ? null : Number(el.value);
+        out.textContent = state[key] === null ? '不限' : format(state[key]);
+        el.setAttribute('aria-valuetext', out.textContent);
         refresh();
       });
-    };
-    bindRange('#distR', 'distance', '#distVal', v => v + ' km');
-    bindRange('#gainR', 'gain', '#gainVal', v => v + ' m');
-    bindRange('#durR', 'duration', '#durVal', v => util.fmtH(v));
+    });
 
     util.$$('#diffSeg button').forEach(b => b.addEventListener('click', () => {
       state.difficulty = b.dataset.d;
@@ -311,7 +336,7 @@
     util.$('#hasTrack').addEventListener('change', e => { state.hasTrack = e.target.checked; refresh(); });
 
     util.$('#filterReset').addEventListener('click', () => {
-      Object.assign(state, { q: '', distance: 30, gain: 2000, duration: 12, difficulty: 'all', hasTrack: false, officialOnly: false, favoritesOnly: false, city: '', surfaces: [], sort: 'recommend', hoverId: null, selectedId: null });
+      Object.assign(state, defaultState());
       if (map) map.destroy();
       WE.pages.search();
     });

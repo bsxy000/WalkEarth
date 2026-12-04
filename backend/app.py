@@ -2,9 +2,10 @@ from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
 import os
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from psycopg.rows import dict_row
@@ -162,5 +163,20 @@ app.mount("/assets", StaticFiles(directory=ROOT / "dist" / "assets"), name="asse
 
 
 @app.get("/", include_in_schema=False)
-def frontend():
-    return FileResponse(ROOT / "dist" / "index.html", headers={"Cache-Control": "no-cache"})
+def frontend(request: Request):
+    index = ROOT / "dist" / "index.html"
+    loopback = {"127.0.0.1", "localhost", "::1"}
+    if request.url.hostname in loopback and request.client and request.client.host in loopback:
+        try:
+            key = (DATA / "tencent-map-preview.key").read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            key = ""
+        if key:
+            query = urlencode({"v": "1.exp", "key": key}).replace("&", "&amp;")
+            html = index.read_text(encoding="utf-8").replace(
+                'src="https://map.qq.com/api/gljs?v=1.exp"',
+                f'src="https://map.qq.com/api/gljs?{query}"',
+                1,
+            )
+            return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

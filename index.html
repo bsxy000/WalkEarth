@@ -9,22 +9,19 @@
 
   <link rel="icon" type="image/png" href="./assets/walkearth-logo.png?v=20261126" />
   <link rel="apple-touch-icon" href="./assets/walkearth-logo.png?v=20261126" />
-  <link rel="stylesheet" href="./assets/css/app.css?v=20261128-story-destinations-v1" />
+  <link rel="stylesheet" href="./assets/css/app.css?v=20261201-story-gallery-drag" />
 
   <!--
-    部署到自有服务器（阿里云）前必改：
-    1. 下方 _TMapSecurityConfig 是 WorkBuddy 本地代理模式，仅在 WorkBuddy 预览中可用。
-    2. 自行部署时请删除该配置块，并把 SDK 地址改为：
-       <script src="https://map.qq.com/api/gljs?v=1.exp&key=你在腾讯位置服务开放平台申请的Key"><\/script>
-       Key 应在服务端代理或配置 Referer 域名白名单，避免前端明文泄露。
-    3. 展示坐标已统一做 WGS-84 → GCJ-02 转换（见 assets/js/core.js）。
+    WorkBuddy 预览会填充下方本地代理配置。
+    自行部署可通过发布脚本为腾讯地图 SDK 配置站点专用 Key。
+    普通本地预览直接显示轨迹示意图。
   -->
   <script type="text/javascript">
     window._TMapSecurityConfig = {
       serviceHost: 'http://127.0.0.1:__WB_HTTP_PORT__/_TMapService/_wbt/__WB_TMAP_SECRET__',
     };
   </script>
-  <script src="https://map.qq.com/api/gljs?v=1.exp"></script>
+  <script src="https://map.qq.com/api/gljs?v=1.exp" type="application/x-walkearth-map" id="tencentMapSdk"></script>
 </head>
 <body>
   <!-- ============ 顶部导航 ============ -->
@@ -96,18 +93,18 @@
   <div class="modal-root" id="modalRoot" hidden></div>
 
   <!-- 核心工具 → 数据 → 地图 → 页面 → 路由 -->
-  <script src="./assets/js/core.js?v=20261128-track-dedup"></script>
-  <script src="./assets/js/data.js"></script>
-  <script src="./assets/js/afcd-trails.js"></script>
+  <script src="./assets/js/core.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/data.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/afcd-catalog.js?v=20261130-catalog-v1"></script>
   <script src="./assets/js/routes-extra.js"></script>
-  <script src="./assets/js/map.js"></script>
-  <script src="./assets/js/page-search.js"></script>
+  <script src="./assets/js/map.js?v=20261201-map-auth"></script>
+  <script src="./assets/js/page-search.js?v=20261130-track-fixes"></script>
   <script src="./assets/js/scenery.js?v=20261128-route-gallery-v2"></script>
-  <script src="./assets/js/page-detail.js?v=20261128-route-api-v1"></script>
-  <script src="./assets/js/page-workbench.js"></script>
-  <script src="./assets/js/page-my.js?v=20261128-track-dedup-v2"></script>
+  <script src="./assets/js/page-detail.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/page-workbench.js?v=20261130-track-fixes"></script>
+  <script src="./assets/js/page-my.js?v=20261130-track-fixes"></script>
   <script src="./assets/js/destination-stories.js?v=20261128-route-gallery-v1"></script>
-  <script src="./assets/js/page-share.js?v=20261128-story-destinations-v1"></script>
-  <script src="./assets/js/app.js"></script>
+  <script src="./assets/js/page-share.js?v=20261201-story-gallery-drag"></script>
+  <script src="./assets/js/app.js?v=20261201-map-auth"></script>
 </body>
 </html>

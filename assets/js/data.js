@@ -147,7 +147,7 @@
     cities: Array.from(new Set(routes.map(r => r.city))),
     addRoutes(incoming, prepend = false) {
       const normalized = incoming.map(route => {
-        const points = route.points || [];
+        const points = route.points || route.previewPoints || [];
         const elevations = points.map(point => point[2]).filter(Number.isFinite);
         return Object.assign({
           location: route.city || '未分类',
@@ -161,12 +161,13 @@
           highlights: [],
           surfaces: [],
           surfaceTypes: [],
-          hasTrack: points.length > 1,
-          gain: geo.gainOf(points),
+          hasTrack: !!(route.fileKey || route.hasTrack || points.length > 1),
+          gain: points.length && points.every(p => Number.isFinite(p[2])) ? geo.gainOf(points) : (route.gain != null ? route.gain : null),
           elevation: elevations,
           elevationRange: elevations.length === points.length && elevations.length
             ? [Math.min(...elevations), Math.max(...elevations)]
-            : null
+            : null,
+          bbox: route.bbox || geo.boundsOf(points)
         }, route);
       });
       if (prepend) this.routes.unshift(...normalized);
@@ -177,29 +178,103 @@
       return normalized;
     },
     addAfcdTrails(trails) {
-      const catalog = trails.map(t => ({
-        id: 'hk-' + t.key, fileKey: t.key, name: t.name, city: '中国香港', province: '中国香港',
-        location: '香港 · ' + t.region, points: t.points, distance: t.distance, gain: null,
-        duration: null, difficulty: t.difficulty, grade: t.grade, hasTrack: true,
-        credit: '© 香港特别行政区政府（渔农自然护理署），来源：空间数据共享平台 CSDI。',
-        source: 'afcd', start: t.start, end: t.end, rating: null, reviews: null,
-        searchAlias: t.alias, tags: [t.kind, t.en], photos: [], highlights: [], surfaces: [], surfaceTypes: [], elevation: [],
-        desc: t.name + '，' + t.start + ' 至 ' + t.end + '。官方标示长度 ' + t.distance + ' 公里。'
-      }));
+      const catalog = trails.map(t => {
+        const preview = t.preview || t.previewPoints || [];
+        const full = Array.isArray(t.points) && t.points.length > 1 && !t.preview && !t.previewOnly
+          ? t.points : null;
+        const points = full || preview || [];
+        const bbox = t.bbox || geo.boundsOf(points);
+        return {
+          id: 'hk-' + t.key, fileKey: t.key, name: t.name, city: '中国香港', province: '中国香港',
+          location: '香港 · ' + t.region, region: t.region,
+          points, previewPoints: preview.length ? preview : geo.samplePoints(points, 32),
+          previewOnly: !full, trackLoaded: !!full, bbox,
+          pointCount: t.pointCount || (full ? full.length : undefined),
+          distance: t.distance, gain: null,
+          duration: null, difficulty: t.difficulty, grade: t.grade, hasTrack: true,
+          credit: '© 香港特别行政区政府（渔农自然护理署），来源：空间数据共享平台 CSDI。',
+          source: 'afcd', start: t.start, end: t.end, rating: null, reviews: null,
+          searchAlias: t.alias, tags: [t.kind, t.en], photos: [], highlights: [], surfaces: [], surfaceTypes: [], elevation: [],
+          desc: t.name + '，' + t.start + ' 至 ' + t.end + '。官方标示长度 ' + t.distance + ' 公里。'
+        };
+      });
       this.addRoutes(catalog, true);
+    },
+    displayPoints(route) {
+      if (!route) return [];
+      if (route.trackLoaded && route.points && route.points.length) return route.points;
+      return route.previewPoints || route.points || [];
+    },
+    hasFullTrack(route) {
+      return !!(route && !route.previewOnly && route.points && route.points.length > 1);
+    },
+    afcdTrackUrl(fileKey, format) {
+      return new URL('./assets/tracks/afcd/' + encodeURIComponent(fileKey) + '.' + format, document.baseURI).href;
+    },
+    async resolveSavedTrack(track) {
+      if (this.hasFullTrack(track)) return track;
+      if (track.source === 'follow' && track.routeId) {
+        return this.ensureTrack(this.getById(track.routeId) || { id: track.routeId });
+      }
+      throw new Error('完整轨迹不可用');
+    },
+    ensureTrack(route) {
+      if (!route) return Promise.resolve(null);
+      if (this.hasFullTrack(route)) return Promise.resolve(route);
+      this._trackJobs = this._trackJobs || new Map();
+      if (this._trackJobs.has(route.id)) return this._trackJobs.get(route.id);
+      const job = (async () => {
+        let points = null;
+        try {
+          const res = await fetch('/api/v1/routes/' + encodeURIComponent(route.id) + '/track?detail=full', { signal: AbortSignal.timeout(5000) });
+          const type = res.headers.get('content-type') || '';
+          if (res.ok && type.includes('json')) {
+            const track = await res.json();
+            const geometry = track.geometry;
+            if (geometry?.type === 'MultiLineString' && geometry.coordinates?.length === 1) points = geometry.coordinates[0];
+            else if (geometry?.type === 'LineString') points = geometry.coordinates;
+          }
+        } catch (e) { /* 静态回退 */ }
+        if ((!points || points.length < 2) && route.fileKey) {
+          const res = await fetch(this.afcdTrackUrl(route.fileKey, 'gpx'), { signal: AbortSignal.timeout(5000) });
+          if (!res.ok) throw new Error('轨迹文件加载失败');
+          points = geo.parseGPX(await res.text(), 'wgs84').points;
+        }
+        if (!points || points.length < 2) throw new Error('路线轨迹不可用');
+        route.points = points;
+        route.previewOnly = false;
+        route.trackLoaded = true;
+        route.bbox = route.bbox || geo.boundsOf(points);
+        const elevations = points.map(point => point[2]).filter(Number.isFinite);
+        route.elevation = elevations;
+        if (elevations.length === points.length && elevations.length) {
+          route.elevationRange = [Math.min(...elevations), Math.max(...elevations)];
+          route.gain = geo.gainOf(points);
+        }
+        return route;
+      })().finally(() => this._trackJobs.delete(route.id));
+      this._trackJobs.set(route.id, job);
+      return job;
+    },
+    recommendScore(route) {
+      return (route.featured ? 2000 : 0)
+        + (route.source === 'demo' ? 400 : 0)
+        + (Number(route.heat) || 0)
+        + (Number(route.reviews) || 0)
+        + ((route.rating || 0) * 10);
     },
     /** 按筛选条件过滤 */
     filter(opts) {
-      const o = Object.assign({ q: '', distance: 30, gain: 2000, difficulty: 'all', duration: 12, hasTrack: false, city: '' }, opts);
+      const o = Object.assign({ q: '', distance: null, gain: null, difficulty: 'all', duration: null, hasTrack: false, city: '' }, opts);
       return this.routes.filter(r => {
         if (o.q) {
           const terms = [r.name, r.searchAlias, r.location, r.start, r.end, r.city, r.province, ...r.tags];
           if (!terms.join(' ').toLowerCase().includes(o.q.toLowerCase())) return false;
         }
-        if (r.distance > o.distance) return false;
-        if ((r.gain == null && o.gain < 2000) || r.gain > o.gain) return false;
+        if (o.distance != null && r.distance > o.distance) return false;
+        if (o.gain != null && r.gain != null && r.gain > o.gain) return false;
         if (o.difficulty !== 'all' && r.difficulty !== o.difficulty) return false;
-        if ((r.duration == null && o.duration < 12) || r.duration > o.duration) return false;
+        if (o.duration != null && r.duration != null && r.duration > o.duration) return false;
         if (o.hasTrack && !r.hasTrack) return false;
         if (o.city && r.city !== o.city) return false;
         return true;

@@ -13,8 +13,10 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# ALIYUN_USER 需由调用方提供。示例里常见 root，但更推荐使用权限受限的部署账号，
+# 不要为了改默认值而在未确认环境的情况下改掉现有调用方式。
 : "${ALIYUN_HOST:?请设置 ALIYUN_HOST，例如 1.2.3.4}"
-: "${ALIYUN_USER:?请设置 ALIYUN_USER，例如 root}"
+: "${ALIYUN_USER:?请设置 ALIYUN_USER，例如 deploy（不推荐长期使用 root）}"
 : "${ALIYUN_PATH:?请设置 ALIYUN_PATH，例如 /var/www/walkearth}"
 ALIYUN_PORT="${ALIYUN_PORT:-22}"
 

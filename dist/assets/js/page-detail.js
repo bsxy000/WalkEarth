@@ -95,18 +95,10 @@
   }
 
   function waypoints(r) {
-    if (r.source !== 'demo') return [
-      { name: '线路首点', sub: r.location, idx: 0, ico: 'flag' },
-      { name: '线路末点', sub: r.location, idx: r.points.length - 1, ico: 'flag' }
-    ];
-    let maxI = 0; r.elevation.forEach((e, i) => { if (e > r.elevation[maxI]) maxI = i; });
     const n = r.points.length;
     return [
-      { name: '起点', sub: r.location, idx: 0, ico: 'flag' },
-      { name: '水源补给点', sub: `约 ${(r.distance * .28).toFixed(1)} km 处`, idx: Math.floor(n * .28), ico: 'pin' },
-      { name: '最高点 / 峰顶', sub: `${Math.round(r.elevation[maxI])} m`, idx: maxI, ico: 'up' },
-      { name: '观景平台', sub: `约 ${(r.distance * .72).toFixed(1)} km 处`, idx: Math.floor(n * .72), ico: 'camera' },
-      { name: '终点 / 下撤点', sub: r.city, idx: n - 1, ico: 'flag' }
+      { name: r.source === 'demo' ? '起点（模拟）' : '线路首点', sub: r.location, idx: 0, ico: 'flag' },
+      { name: r.source === 'demo' ? '终点（模拟）' : '线路末点', sub: r.location, idx: Math.max(0, n - 1), ico: 'flag' }
     ];
   }
 
@@ -231,19 +223,25 @@
     util.$('#app').innerHTML = '<div class="page my-page"><div class="empty-state">正在加载路线…</div></div>';
     const localDemo = fallback?.source === 'demo' && params.id !== 'lanzhou-easy';
     const routeRequest = localDemo ? Promise.resolve(fallback) : json(routeURL).then(async data => {
-      let points = fallback?.points;
+      let points = null;
       try {
         const track = await json(routeURL + '/track?detail=full');
         if (track.geometry?.type === 'MultiLineString' && track.geometry.coordinates.length === 1) {
           points = track.geometry.coordinates[0];
+        } else if (track.geometry?.type === 'LineString') {
+          points = track.geometry.coordinates;
         }
       } catch (error) {
-        if (!points) throw error;
+        /* 下面走静态完整轨迹回退 */
+      }
+      if ((!points || points.length < 2) && fallback) {
+        const loaded = await WE.data.ensureTrack(fallback);
+        points = loaded?.points;
       }
       if (!points?.length) throw new Error('路线轨迹不可用');
       return { surfaces: [], surfaceTypes: [], highlights: [], tags: [], ...fallback, ...data,
-        points, elevation: points.map(point => point[2]) };
-    }).catch(() => fallback);
+        points, previewOnly: false, trackLoaded: true, elevation: points.map(point => point[2]) };
+    }).catch(async () => fallback ? WE.data.ensureTrack(fallback).catch(() => fallback) : null);
     routeRequest.then(async r => {
       if (r) {
         const published = r.bannerPhotos || [];
@@ -271,8 +269,9 @@
     const app = util.$('#app');
     const wp = waypoints(r);
     const official = r.source === 'afcd';
-    const fileBase = official && r.fileKey ? new URL('../tracks/afcd/' + r.fileKey,
-      document.querySelector('script[src$="/js/data.js"]').src).href : '';
+    const fullTrack = WE.data.hasFullTrack(r);
+    const gpxUrl = r.downloads?.gpx || (official && r.fileKey && fullTrack ? WE.data.afcdTrackUrl(r.fileKey, 'gpx') : '');
+    const kmlUrl = r.downloads?.kml || (official && r.fileKey && fullTrack ? WE.data.afcdTrackUrl(r.fileKey, 'kml') : '');
     let sourceUrl = '';
     try {
       const parsedSourceUrl = new URL(r.sourceUrl || '');
@@ -297,7 +296,7 @@
                 ${r.rating == null ? '' : `<span>${WE.icon('star', 14)} <b>${r.rating}</b> (${r.reviews} 人评价)</span>`}
                 <span>${WE.icon('pin', 14)} ${util.esc(r.location)}</span>
                 <span>${WE.icon('route', 14)} ${!r.shape ? util.esc(r.tags[0]) : r.shape === 'loop' ? '环线' : r.shape === 'point' ? '单程穿越' : '往返线'}</span>
-                <span class="badge badge-outline" style="background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);color:#fff">${official ? '渔护署公开步道' : r.source === 'demo' ? '模拟轨迹 · 交互演示' : '导入轨迹'} · WGS-84</span>
+                <span class="badge badge-outline" style="background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);color:#fff">${official ? '渔护署公开步道' : r.source === 'demo' ? '非实测 · 模拟轨迹' : '导入轨迹'} · WGS-84</span>
               </div>
             </div>
             <div class="detail-hero-actions">
@@ -312,7 +311,8 @@
         <div class="detail-main">
           <!-- 地图 -->
           <section class="panel">
-            <div class="panel-head"><div><div class="eyebrow">MAP</div><h2 class="h2" style="margin-top:4px">路线地图</h2></div><span class="badge badge-green">${r.source === 'demo' ? '模拟轨迹' : '可下载轨迹'}</span></div>
+            <div class="panel-head"><div><div class="eyebrow">MAP</div><h2 class="h2" style="margin-top:4px">路线地图</h2></div><span class="badge ${r.source === 'demo' || !fullTrack ? 'badge-orange' : 'badge-green'}">${!fullTrack ? '仅显示预览' : r.source === 'demo' ? '非实测 · 模拟轨迹' : '可下载轨迹'}</span></div>
+            ${r.source === 'demo' ? '<div class="sim-banner" role="note"><strong>非实测 / 模拟轨迹</strong>这条路线由程序生成，仅供界面交互演示，不能作为出行、导航或沿途设施依据。</div>' : ''}
             <div class="detail-map-wrap" style="margin-top:14px">
               <div class="map-canvas" id="detailMap"></div>
               <div class="map-legend" ${r.surfaceTypes.length ? '' : 'hidden'}>
@@ -382,10 +382,10 @@
               <div style="display:flex;flex-direction:column;gap:9px;margin-top:16px">
                 <button class="btn btn-orange btn-lg btn-block" id="btnNavigate">${WE.icon('navigate', 18)} 在地图中查看起点</button>
                 <button class="btn btn-primary btn-block" id="btnFollow">${WE.icon('route', 17)} 存入我的轨迹</button>
-                ${official || (r.downloads?.gpx && r.downloads?.kml) ? `<a class="btn btn-ghost btn-block" href="${util.esc(r.downloads?.gpx || fileBase + '.gpx')}" download>下载 GPX</a>
-                <a class="btn btn-ghost btn-block" href="${util.esc(r.downloads?.kml || fileBase + '.kml')}" download>下载 KML</a>` : `<button class="btn btn-ghost btn-block" id="btnGpx">${WE.icon('download', 16)} 下载 GPX</button>
-                <button class="btn btn-ghost btn-block" id="btnKml">${WE.icon('download', 16)} 下载 KML</button>`}
-                <button class="btn btn-ghost btn-block" id="btnOffline">${WE.icon('layers', 16)} 下载 GeoJSON</button>
+                ${gpxUrl ? `<a class="btn btn-ghost btn-block" href="${util.esc(gpxUrl)}" download>下载 GPX</a>` : `<button class="btn btn-ghost btn-block" id="btnGpx" ${fullTrack ? '' : 'disabled'}>${WE.icon('download', 16)} 下载 GPX</button>`}
+                ${kmlUrl ? `<a class="btn btn-ghost btn-block" href="${util.esc(kmlUrl)}" download>下载 KML</a>` : `<button class="btn btn-ghost btn-block" id="btnKml" ${fullTrack ? '' : 'disabled'}>${WE.icon('download', 16)} 下载 KML</button>`}
+                <button class="btn btn-ghost btn-block" id="btnOffline" ${fullTrack || r.downloads?.geojson ? '' : 'disabled'}>${WE.icon('layers', 16)} 下载 GeoJSON</button>
+                ${fullTrack ? '' : '<p class="tiny muted" role="status">完整轨迹暂时无法加载。请刷新页面重试。</p>'}
               </div>
             </div>
           </section>
@@ -430,10 +430,12 @@
     }));
 
     util.$('#btnGpx')?.addEventListener('click', () => {
-      util.download(geo.buildGPX(r.points, r.name, `${r.source === 'demo' ? '模拟轨迹，仅作演示。' : ''}${r.location} · ${r.distance}km / 爬升${r.gain}m`), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.gpx', 'application/gpx+xml');
+      if (!fullTrack) return;
+      util.download(geo.buildGPX(r.points, r.name, `${r.source === 'demo' ? '模拟轨迹，仅作演示。' : ''}${r.location} · ${r.distance}km / 爬升${r.gain == null ? '未提供' : r.gain + 'm'}`), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.gpx', 'application/gpx+xml');
       WE.toast('GPX 已导出（WGS-84 坐标）');
     });
     util.$('#btnKml')?.addEventListener('click', () => {
+      if (!fullTrack) return;
       util.download(geo.buildKML(r.points, r.name, `${r.location} · ${r.distance}km / 爬升${r.gain == null ? '未提供' : r.gain + 'm'}`), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.kml', 'application/vnd.google-earth.kml+xml');
       WE.toast('KML 已导出（WGS-84 坐标）');
     });
@@ -442,14 +444,20 @@
         location.assign(r.downloads.geojson);
         return;
       }
+      if (!fullTrack) return;
       const fc = { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: r.name, credit: r.credit, source: r.source, sourceUrl: r.sourceUrl, distance: r.distance, gain: r.gain, crs: 'WGS-84' }, geometry: { type: 'LineString', coordinates: r.points } }] };
       util.download(JSON.stringify(fc), r.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '_offline.geojson', 'application/geo+json');
       WE.toast('离线数据包已生成（GeoJSON）');
     });
     util.$('#btnFollow').addEventListener('click', () => {
       const list = WE.storage.read();
-      if (!list.some(t => t.id === r.id)) {
-        WE.storage.add({ id: r.id, name: r.name + ' · 我的副本', city: r.city, distance: r.distance, gain: r.gain, points: r.points, surfaces: r.surfaces, credit: r.credit || (r.source === 'demo' ? '模拟轨迹，仅作演示。' : undefined), date: Date.now(), source: 'follow' });
+      if (!list.some(t => t.routeId === r.id || t.id === r.id || t.id === 'follow_' + r.id)) {
+        const saved = WE.storage.add({
+          id: 'follow_' + r.id, routeId: r.id, name: r.name + ' · 我的副本', city: r.city,
+          distance: r.distance, gain: r.gain, credit: r.credit || (r.source === 'demo' ? '模拟轨迹，仅作演示。' : undefined),
+          date: Date.now(), source: 'follow'
+        });
+        if (saved === false) return;
       }
       WE.toast('已存入「我的轨迹」');
       setTimeout(() => { location.hash = '#/my-tracks'; }, 600);
@@ -471,6 +479,7 @@
     util.$('#btnFav').addEventListener('click', e => {
       try {
         const active = WE.storage.toggleFavorite(r.id);
+        if (active === null) return;
         e.currentTarget.classList.toggle('btn-soft', active);
         e.currentTarget.setAttribute('aria-pressed', active);
         e.currentTarget.innerHTML = WE.icon('heart', 16) + (active ? ' 已收藏' : ' 收藏');

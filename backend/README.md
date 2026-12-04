@@ -16,7 +16,7 @@ backend/.venv/Scripts/python.exe -m uvicorn backend.app:app --host 127.0.0.1 --p
 导入器默认只处理大潭郊遊徑；加 `--all-afcd` 导入仓库中的全部 AFCD 公开路线。照片发布需显式加 `--publish-pilot-photos`，
 使用固定的 Commons 文件清单；若环境无法访问 Wikimedia，可以下载清单中的原件，传入 `--photos-dir <图片目录>`。
 变体和私有原件位于被 Git 忽略的 `backend/.data/`。迁移和导入可以重复运行。详情页使用 API 并提供现有静态路线回退，
-发现列表和地图工作台的公共目录仍使用现有静态数据。
+发现列表和地图工作台的公共目录仍使用现有静态数据；AFCD 完整航点按需从静态 GPX 或本 API 加载。
 
 ## 部署到 Debian + Cloudflare
 
@@ -41,7 +41,7 @@ Debian 源站可使用 `tools/provision-walkearth-api.sh` 初始化独立数据�
 ## 批量更新目的地图库
 
 `backend/scenery_sources.json` 是经筛选的 Commons 文件清单。运行 `python -m backend.sync_scenery`
-会核对文件页的作者与许可，生成 `assets/scenery` 和 `dist/assets/scenery` 的 WebP 与图库索引。
+会核对文件页的作者与许可，生成 `assets/scenery` 的 WebP 与图库索引；需要 `dist/` 时再运行 `python tools/publish-static.py` 同步。
 原图下载缓存保存在本地数据目录。新目的地至少需要一张许可明确的照片。
 
 官方路线导入后，可运行 `python -m backend.publish_scenery` 为现有 AFCD 路线发布图库关系。

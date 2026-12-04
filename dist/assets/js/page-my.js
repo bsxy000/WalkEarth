@@ -4,6 +4,7 @@
 (function (global) {
   'use strict';
   const WE = global.WE, util = WE.util, geo = WE.geo;
+  let imports = Promise.resolve();
 
   function fingerprint(value) {
     const bytes = new TextEncoder().encode(value);
@@ -62,29 +63,25 @@
   }
 
   function seed() {
-    if (localStorage.getItem(WE.storage.key) === null) {
-      const a = geo.generateTrack({ center: [120.12, 30.25], distance: 12.4, gain: 620, shape: 'loop', seed: 55, n: 180, baseEle: 80 });
-      const b = geo.generateTrack({ center: [114.19, 22.56], distance: 8.7, gain: 410, shape: 'outback', seed: 66, n: 180, baseEle: 110 });
-      WE.storage.write([
-        { id: 'mine_demo_1', name: '杭州九溪 · 演示轨迹', city: '杭州', distance: 12.4, gain: 620, points: a.points, surfaces: a.surfaces, date: Date.now() - 86400000 * 6, source: 'demo' },
-        { id: 'mine_demo_2', name: '梧桐山 · 演示轨迹', city: '深圳', distance: 8.7, gain: 410, points: b.points, surfaces: b.surfaces, date: Date.now() - 86400000 * 21, source: 'demo' }
-      ]);
-      return;
-    }
-    const existing = WE.storage.read();
-    const sampleTracks = {
-      mine_demo_1: '杭州九溪 · 演示轨迹',
-      mine_demo_2: '梧桐山 · 演示轨迹'
-    };
-    let changed = false;
-    existing.forEach(track => {
-      if (sampleTracks[track.id]) {
-        track.name = sampleTracks[track.id];
-        track.source = 'demo';
-        changed = true;
-      }
-    });
-    if (changed) WE.storage.write(existing);
+    // 只在本地存储完全为空时写入演示轨迹，避免覆盖用户已改名或已编辑的记录。
+    if (!WE.storage.isUninitialized()) return;
+    const a = geo.generateTrack({ center: [120.12, 30.25], distance: 12.4, gain: 620, shape: 'loop', seed: 55, n: 180, baseEle: 80 });
+    const b = geo.generateTrack({ center: [114.19, 22.56], distance: 8.7, gain: 410, shape: 'outback', seed: 66, n: 180, baseEle: 110 });
+    WE.storage.write([
+      { id: 'mine_demo_1', name: '杭州九溪 · 演示轨迹', city: '杭州', distance: 12.4, gain: 620, points: a.points, surfaces: a.surfaces, date: Date.now() - 86400000 * 6, source: 'demo' },
+      { id: 'mine_demo_2', name: '梧桐山 · 演示轨迹', city: '深圳', distance: 8.7, gain: 410, points: b.points, surfaces: b.surfaces, date: Date.now() - 86400000 * 21, source: 'demo' }
+    ]);
+  }
+
+  async function resolveTrack(track) {
+    try { return await WE.data.resolveSavedTrack(track); }
+    catch { return WE.data.getById(track.routeId) || track; }
+  }
+
+  function trackPoints(track) {
+    if (track.points && track.points.length) return track.points;
+    if (track.source === 'follow' && track.routeId) return WE.data.displayPoints(WE.data.getById(track.routeId) || {});
+    return [];
   }
 
   function render() {
@@ -99,7 +96,7 @@
       return;
     }
     host.innerHTML = list.map(t => `<article class="track-card" data-id="${t.id}">
-      <div class="track-map">${WE.art.trackThumb(t.points, 560, 264, '#2e9e7b', '#e9f1ea')}</div>
+      <div class="track-map">${WE.art.trackThumb(trackPoints(t), 560, 264, '#2e9e7b', '#e9f1ea')}</div>
       <div class="track-body">
         <h3 class="track-name">${util.esc(t.name)}</h3>
         <div class="track-meta">
@@ -123,19 +120,24 @@
       util.$$('[data-act]', card).forEach(b => b.addEventListener('click', () => {
         const act = b.dataset.act;
         if (act === 'view') {
-          WE.modal({
-            title: t.name,
-            body: `<div class="track-map" style="height:280px;border-radius:12px;overflow:hidden">${WE.art.trackColored(t.points, t.surfaces, 800, 480)}</div>
-              <div class="stat-grid" style="margin-top:14px">
-                <div class="stat-cell"><div class="stat-label">距离</div><div class="stat-value">${(t.distance || 0).toFixed(1)}<small>km</small></div></div>
-                <div class="stat-cell"><div class="stat-label">爬升</div><div class="stat-value">${t.gain == null ? '未提供' : t.gain + '<small>m</small>'}</div></div>
-              </div>
-              <p class="tiny muted" style="margin:12px 0 0">${t.points.length} 个航点 · 存储坐标 WGS-84</p>`,
-            foot: `<button class="btn btn-ghost" data-close>关闭</button>`
-          });
+          resolveTrack(t).then(resolved => {
+            const points = resolved.points || trackPoints(t);
+            WE.modal({
+              title: t.name,
+              body: `<div class="track-map" style="height:280px;border-radius:12px;overflow:hidden">${WE.art.trackColored(points, resolved.surfaces || t.surfaces, 800, 480)}</div>
+                <div class="stat-grid" style="margin-top:14px">
+                  <div class="stat-cell"><div class="stat-label">距离</div><div class="stat-value">${(t.distance || 0).toFixed(1)}<small>km</small></div></div>
+                  <div class="stat-cell"><div class="stat-label">爬升</div><div class="stat-value">${t.gain == null ? '未提供' : t.gain + '<small>m</small>'}</div></div>
+                </div>
+                <p class="tiny muted" style="margin:12px 0 0">${resolved.previewOnly ? '仅显示路线预览 · ' : ''}${points.length} 个航点 · 存储坐标 WGS-84${t.source === 'follow' ? ' · 跟随官方/目录路线（按路线编号引用）' : ''}</p>`,
+              foot: `<button class="btn btn-ghost" data-close>关闭</button>`
+            });
+          }).catch(err => WE.toast('无法加载轨迹：' + (err.message || '未知错误')));
         } else if (act === 'gpx') {
-          util.download(geo.buildGPX(t.points, t.name, t.credit), t.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.gpx', 'application/gpx+xml');
-          WE.toast('GPX 已导出');
+          WE.data.resolveSavedTrack(t).then(resolved => {
+            util.download(geo.buildGPX(resolved.points, t.name, t.credit), t.name.replace(/[\\/:*?"<>|·\s]+/g, '_') + '.gpx', 'application/gpx+xml');
+            WE.toast('GPX 已导出');
+          }).catch(err => WE.toast('导出失败：' + (err.message || '未知错误')));
         } else if (act === 'share') {
           location.hash = '#/share?id=' + encodeURIComponent(t.id);
         } else if (act === 'del') {
@@ -145,7 +147,8 @@
             foot: `<button class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" id="confirmDel">确认删除</button>`,
             onMount(root, close) {
               util.$('#confirmDel', root).addEventListener('click', () => {
-                WE.storage.remove(id); close(); render(); WE.toast('轨迹已删除');
+                if (!WE.storage.remove(id)) return;
+                close(); render(); WE.toast('轨迹已删除');
               });
             }
           });
@@ -167,12 +170,12 @@
       <div class="upload-zone" id="dropZone">
         <div class="upload-ico">${WE.icon('upload', 24)}</div>
         <div class="h3" style="margin-bottom:5px">把 GPX / KML 文件拖到这里</div>
-        <div class="tiny muted">支持 .gpx、.kml 轨迹文件（两步路导出的 KML 可直接导入），导入后自动解析为 WGS-84 坐标并生成预览</div>
+        <div class="tiny muted">支持 .gpx、.kml 轨迹文件。请按文件实际坐标系选择；导入后统一存为 WGS-84。</div>
         <div class="import-coord" style="margin-top:12px;display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap">
-          <span class="tiny muted">KML 坐标系：</span>
+          <span class="tiny muted">文件坐标系：</span>
           <select id="myCoord" class="field-input" style="width:auto;padding:6px 10px">
-            <option value="gcj02">GCJ-02（两步路 / 高德 / 腾讯）</option>
-            <option value="wgs84">WGS-84（标准 KML / 本站下载）</option>
+            <option value="wgs84" selected>WGS-84（标准 GPX / 本站下载，默认）</option>
+            <option value="gcj02">GCJ-02（两步路 / 高德 / 腾讯导出）</option>
           </select>
         </div>
         <input type="file" id="myFile" accept=".gpx,.kml,application/gpx+xml,application/vnd.google-earth.kml+xml" hidden />
@@ -189,8 +192,10 @@
 
     function importFile(file) {
       if (!file) return;
+      const coordSystem = util.$('#myCoord').value;
       const reader = new FileReader();
-      reader.onload = async () => {
+      reader.onerror = () => WE.toast('文件读取失败');
+      async function saveImportedFile() {
         try {
           const content = String(reader.result || '');
           const fileHash = await fingerprint(content);
@@ -201,10 +206,8 @@
             return;
           }
 
-          const coordSel = util.$('#myCoord');
-          const coordSystem = coordSel ? coordSel.value : 'gcj02';
-          const parsed = geo.parseTrack(content, file.name, coordSystem);
           const ext = (file.name.split('.').pop() || '').toLowerCase();
+          const parsed = geo.parseTrack(content, file.name, coordSystem);
           const source = ext === 'kml' ? 'kml' : 'gpx';
           const sameTrack = await findDuplicateTrack(existingTracks, parsed.points, source);
           if (sameTrack) {
@@ -213,15 +216,17 @@
           }
 
           const gain = geo.gainOf(parsed.points);
-          WE.storage.add({
-            id: 'mine_' + Date.now(), name: parsed.name, city: '导入',
+          const saved = WE.storage.add({
+            id: 'mine_' + (global.crypto?.randomUUID?.() || Date.now()), name: parsed.name, city: '导入',
             points: parsed.points, distance: +(geo.distanceOf(parsed.points) / 1000).toFixed(1),
             gain, credit: parsed.credit, date: Date.now(), source,
             fileName: file.name, fileHash
           });
+          if (!saved) return;
           render(); WE.toast(`已导入「${parsed.name}」· ${parsed.points.length} 个航点（${ext.toUpperCase()}）`);
         } catch (e) { WE.toast('导入失败：' + e.message); }
-      };
+      }
+      reader.onload = () => { imports = imports.then(saveImportedFile); };
       reader.readAsText(file);
     }
     util.$('#myImport').addEventListener('click', () => util.$('#myFile').click());

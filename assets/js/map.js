@@ -18,7 +18,33 @@
       <circle cx="11" cy="11" r="5" fill="${color}" stroke="#fff" stroke-width="2.2"/></svg>`);
   }
 
-  const hasSDK = typeof global.TMap !== 'undefined' && !!global.TMap.Map;
+  let hasSDK = false;
+
+  function loadTencentSDK() {
+    const config = document.getElementById('tencentMapSdk');
+    if (!config) return Promise.resolve();
+    const url = new URL(config.src);
+    const proxy = global._TMapSecurityConfig?.serviceHost || '';
+    const hasProxy = Boolean(proxy) && !/__WB_[A-Z_]+__/.test(proxy);
+    if (!hasProxy) delete global._TMapSecurityConfig;
+    if (!hasProxy && !url.searchParams.get('key')?.trim()) return Promise.resolve();
+
+    return new Promise(resolve => {
+      const script = document.createElement('script');
+      function finish(loaded) {
+        clearTimeout(timeout);
+        script.onload = script.onerror = null;
+        hasSDK = loaded && typeof global.TMap?.Map === 'function';
+        if (!hasSDK) script.remove();
+        resolve();
+      }
+      const timeout = setTimeout(() => finish(false), 5000);
+      script.onload = () => finish(true);
+      script.onerror = () => finish(false);
+      script.src = url.href;
+      document.head.appendChild(script);
+    });
+  }
 
   /* ---------------- 腾讯地图实现 ---------------- */
   function TMapController(el, opts) {
@@ -45,7 +71,7 @@
   TMapController.prototype.setTracks = function (tracks) {
     this.clear();
     const T = global.TMap;
-    tracks.forEach((tr, ti) => {
+    tracks.filter(tr => tr.points && tr.points.length > 1).forEach((tr, ti) => {
       const pts = tr.points.map(p => { const c = geo.wgs2gcj(p[0], p[1]); return new T.LatLng(c[1], c[0]); });
       this.pointCache.push(pts);
       if (tr.surfaces && tr.surfaces.length) {
@@ -139,6 +165,23 @@
       this.hlMarker = null;
     }
   };
+  TMapController.prototype.getViewBoundsWgs = function () {
+    try {
+      const bounds = this.map.getBounds && this.map.getBounds();
+      if (!bounds) return null;
+      const sw = bounds.getSouthWest ? bounds.getSouthWest() : bounds.sw;
+      const ne = bounds.getNorthEast ? bounds.getNorthEast() : bounds.ne;
+      if (!sw || !ne) return null;
+      const lngOf = pt => (typeof pt.getLng === 'function' ? pt.getLng() : pt.lng);
+      const latOf = pt => (typeof pt.getLat === 'function' ? pt.getLat() : pt.lat);
+      const swWgs = geo.gcj2wgs(lngOf(sw), latOf(sw));
+      const neWgs = geo.gcj2wgs(lngOf(ne), latOf(ne));
+      return [
+        Math.min(swWgs[0], neWgs[0]), Math.min(swWgs[1], neWgs[1]),
+        Math.max(swWgs[0], neWgs[0]), Math.max(swWgs[1], neWgs[1])
+      ];
+    } catch (e) { return null; }
+  };
   TMapController.prototype.destroy = function () { this.clear(); try { this.map.destroy(); } catch (e) {} };
 
   /* ---------------- SVG 降级实现 ---------------- */
@@ -150,7 +193,7 @@
     this.svgHost.style.cssText = 'position:absolute;inset:0;z-index:2;pointer-events:none';
     this.label = document.createElement('div');
     this.label.className = 'map-fallback-label';
-    this.label.textContent = '示意地图 · 接入底图服务后自动切换为真实地图';
+    this.label.textContent = '轨迹示意图 · 底图服务不可用';
     this.wrap.appendChild(this.svgHost); this.wrap.appendChild(this.label);
     el.appendChild(this.wrap);
     this.tracks = [];
@@ -210,6 +253,7 @@
   SvgController.prototype.focusAll = function () { this.focusPoints = null; this.render(this._hi); };
   SvgController.prototype.highlight = function (points, index) { this._hi = index; this.render(index); };
   SvgController.prototype.clearHighlight = function () { this._hi = null; this.render(null); };
+  SvgController.prototype.getViewBoundsWgs = function () { return null; };
   SvgController.prototype.destroy = function () {
     global.removeEventListener('resize', this._resize);
     this.clear(); if (this.wrap.parentNode) this.wrap.parentNode.removeChild(this.wrap);
@@ -217,7 +261,8 @@
 
   /* ---------------- 工厂 ---------------- */
   WE.map = {
-    hasSDK,
+    ready: loadTencentSDK(),
+    get hasSDK() { return hasSDK; },
     create(el, opts) {
       if (!el) return null;
       if (hasSDK) {
