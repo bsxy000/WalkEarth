@@ -2,7 +2,7 @@
 
 行迹 WalkEarth 是一个面向中文徒步用户的网页工具。你可以在地图上查找和对比路线、管理自己的轨迹，也可以浏览按目的地整理的行程故事。
 
-[在线体验](https://yueyaogu.top/walkearth/index.html) · [香港步道示例｜大潭郊遊徑](https://yueyaogu.top/walkearth/index.html#/route/hk-cty_1) · [行程故事](https://yueyaogu.top/walkearth/index.html#/share)
+[在线体验](https://yueyaogu.top/walkearth#/search) · [香港步道示例｜大潭郊遊徑](https://yueyaogu.top/walkearth/index.html#/route/hk-cty_1) · [行程故事](https://yueyaogu.top/walkearth/index.html#/share)
 
 ## 功能
 
