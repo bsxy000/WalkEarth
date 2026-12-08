@@ -1,37 +1,43 @@
 # 行迹 WalkEarth
 
-行迹 WalkEarth 是一个基于浏览器的步道与轨迹探索项目，支持发现路线、查看地图与路线详情、管理个人路线，以及导入和导出轨迹文件。
+行迹 WalkEarth 是一个面向中文徒步用户的网页工具。你可以在地图上查找和对比路线、管理自己的轨迹，也可以浏览按目的地整理的行程故事。
 
-## 技术结构
+[在线体验](https://yueyaogu.top/walkearth/index.html) · [香港步道示例｜大潭郊遊徑](https://yueyaogu.top/walkearth/index.html#/route/hk-cty_1) · [行程故事](https://yueyaogu.top/walkearth/index.html#/share)
 
-- 页面：原生 HTML、CSS 和 JavaScript，无需前端构建工具。
-- 地图与轨迹逻辑：`assets/js/`，包括数据层、地图层、路线详情、发现、我的路线、分享和工作台模块。
-- 路线数据：`assets/tracks/`；香港渔农自然护理署步道数据及其来源说明见 [`tools/README.md`](tools/README.md)。首屏只加载路线目录元数据和预览点，完整航点在详情页或地图需要时再按需读取 GPX，也可走路线 API。
-- 发布源：仓库根目录的 `index.html` 与 `assets/`。`dist/` 是由 `python tools/publish-static.py` 生成的静态快照，不要把第二份源码或地图 Key 写进 `dist/index.html`。
-- 数据工具：`tools/`，用于导入香港官方 GeoJSON 步道数据以及将本地 KML/KMZ 转换为路线目录。
+## 功能
 
-## 本地预览
+- **发现路线** — 按城市、路线名或标签搜索，按距离、爬升、耗时和难度筛选。结果按来源分组，可只看官方步道或已收藏的路线。
+- **路线详情** — 查看轨迹地图、路线数据与实景图库。有海拔数据的路线可查看海拔剖面。完整轨迹可下载为 GPX、KML 或 GeoJSON。
+- **地图工作台** — 按路线分组或当前地图视野批量选线，最多叠加 12 条公共或个人轨迹。
+- **我的轨迹** — 导入 GPX 或 KML（含 `gx:Track`），也可以从路线详情添加跟随记录。轨迹以 WGS-84 保存在当前浏览器，可重命名和导出 GPX。
+- **行程故事** — 按目的地浏览路线故事，横向浏览实景照片。照片标注作者、来源和许可，未核实具体拍摄路段的照片标为「目的地参考景观」。
 
-带 PostgreSQL 路线 API 和真实风景轮播的预览，见 [路线服务运行手册](backend/README.md)。静态预览仍可使用下列方式。
+## 路线数据
 
-项目是静态网站。可以在仓库根目录运行任意本地静态文件服务器，然后打开 `index.html`。例如：
+香港步道目录收录香港渔农自然护理署公开图层中的 157 条连续单线步道。首屏只加载路线信息和预览点，查看详情、叠加或导出时再按需读取完整轨迹。官方图层提供的是二维线路，缺失的实测海拔与时间数据在界面中标为未提供。程序生成的示例路线标为「非实测 · 模拟轨迹」。
+
+可批量导入香港官方 GeoJSON，或将本地 KML/KMZ 转换为路线目录。请仅发布自己拥有或获准再发布的轨迹。本地输入目录 `tools/kml-input/` 中的轨迹文件默认由 Git 忽略。[数据来源、授权及导入说明](tools/README.md)
+
+## 本地运行
+
+前端使用原生 HTML、CSS 和 JavaScript，无需安装前端依赖或运行构建工具。在仓库根目录启动静态文件服务器。
 
 ```sh
 python -m http.server 8000
 ```
 
-之后访问 `http://localhost:8000/`。
+打开 [本地预览](http://localhost:8000/) 即可使用静态路线目录和随站点发布的图库。普通本地预览用轨迹示意图展示路线，WorkBuddy 预览通过本地代理加载腾讯地图。
 
-WorkBuddy 预览通过 `_TMapSecurityConfig` 使用本地代理。普通本地预览直接绘制轨迹示意图。自行部署时，`deploy-to-aliyun.sh` 只在临时构建目录中注入 `TMAP_KEY`，供页面加载腾讯地图底图。腾讯地图 GL JS 当前使用 `v=1.exp`，升级前请核对腾讯位置服务文档并验证地图功能。
+可选的 FastAPI 和 PostgreSQL/PostGIS 服务提供路线列表、详情、轨迹与下载接口。路线详情优先读取 API，服务不可用时回退到静态数据。数据库初始化、路线与照片导入、API 启动方式见[路线服务运行手册](backend/README.md)。
 
-旧版 `dist/index.html` 曾将地图 Key 写入 Git 历史。请在腾讯位置服务控制台吊销旧 Key。如需配置新 Key，仅允许实际生产域名作为 Referer，并通过部署环境提供。发布脚本会拒绝含 `key` 参数的腾讯地图 SDK 标签。
+## 发布与部署
 
-## 轨迹数据
+仓库根目录的 `index.html` 和 `assets/` 是静态站点源码。修改静态资源后，从仓库根目录重新生成 `dist/`。
 
-项目目录中的香港步道 GPX/KML 来源与授权信息记录在 `tools/README.md`。KML/KMZ 转换工具只处理本地输入文件；请仅添加自己拥有或获得明确再发布授权的路线。`tools/kml-input/` 中的导入文件默认由 `.gitignore` 排除，避免把个人轨迹意外推送到远程仓库。
+```sh
+python tools/publish-static.py
+```
 
-## 部署
+[部署脚本](deploy-to-aliyun.sh)要求通过环境变量提供 `ALIYUN_USER`。如需启用腾讯地图底图，可通过 `TMAP_KEY` 提供地图 Key，脚本会将其注入临时部署产物。发布脚本会拒绝包含 `key` 参数的腾讯地图 SDK 标签。如仍在使用旧版曾提交到 Git 历史中的 Key，请在腾讯位置服务控制台吊销并替换，按生产域名设置 Referer 白名单。
 
-部署脚本与 Nginx 示例配置位于仓库根目录。公开访问地址以 `https://yueyaogu.top/walkearth/index.html` 为准。`nginx-walkearth.conf` 为示例，需在服务器上另行启用；其中已建议对 JS/CSS/图片/JSON 等静态资源开启 gzip 与短期缓存，但不要长期缓存 HTML。
-
-密钥、证书和本地环境文件不会纳入版本控制；部署凭据应通过环境变量或服务器上的安全配置提供。`deploy-to-aliyun.sh` 需要你自行提供 `ALIYUN_USER`。示例里常见 `root`，但更推荐使用权限受限的部署账号。
+部署凭据通过环境变量或服务器配置提供。静态资源的压缩和缓存规则见 [Nginx 示例配置](nginx-walkearth.conf)。
