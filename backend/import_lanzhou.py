@@ -19,15 +19,31 @@ def publish_route(conn, seed):
     if route.pop("id") != ROUTE_ID or route.pop("source") != "demo":
         raise ValueError("Expected the Lanzhou demo route")
     name, city, difficulty = (route.pop(field) for field in ("name", "city", "difficulty"))
-    search_text = " ".join([name, city, route["location"], *route["tags"], *route["highlights"]])
+    route["countryCode"] = "CN"
+    route["country"] = "中国"
+    route["adminRegion"] = "甘肃"
+    route["province"] = "甘肃"
+    route["location"] = "中国 · 甘肃 · 兰州"
+    search_text = " ".join(["中国", "甘肃", name, city, route["location"], *route["tags"], *route["highlights"]])
     route_id = conn.execute("""
-        INSERT INTO wg_route (public_id, source, source_route_id, name, city, difficulty, search_text, details, published)
-        VALUES (%s, 'demo', %s, %s, %s, %s, %s, %s, true)
+        INSERT INTO wg_route (
+            public_id, source, source_route_id, name, country_code, country, admin_region, city,
+            difficulty, search_text, details,
+            distance_km, gain_m, duration_h, elevation_source, published, updated_at
+        )
+        VALUES (%s, 'demo', %s, %s, 'CN', '中国', '甘肃', %s, %s, %s, %s, %s, %s, %s, '程序模拟（非实测）', true, now())
         ON CONFLICT (source, source_route_id) DO UPDATE SET
-            name = excluded.name, city = excluded.city, difficulty = excluded.difficulty,
-            search_text = excluded.search_text, details = excluded.details, published = true
+            name = excluded.name, country_code = excluded.country_code, country = excluded.country,
+            admin_region = excluded.admin_region, city = excluded.city, difficulty = excluded.difficulty,
+            search_text = excluded.search_text, details = excluded.details,
+            distance_km = excluded.distance_km, gain_m = excluded.gain_m,
+            duration_h = excluded.duration_h, elevation_source = excluded.elevation_source,
+            published = true, updated_at = now()
         RETURNING id
-    """, (ROUTE_ID, ROUTE_ID, name, city, difficulty, search_text, Jsonb(route))).fetchone()[0]
+    """, (
+        ROUTE_ID, ROUTE_ID, name, city, difficulty, search_text, Jsonb(route),
+        route.get("distance"), route.get("gain"), route.get("duration"),
+    )).fetchone()[0]
 
     geometry = seed["geometry"]
     geojson = json.dumps({"type": "Feature", "geometry": geometry, "properties": {

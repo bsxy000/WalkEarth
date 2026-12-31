@@ -1,43 +1,54 @@
 # 行迹 WalkEarth
 
-行迹 WalkEarth 是一个面向中文徒步用户的网页工具。你可以在地图上查找和对比路线、管理自己的轨迹，也可以浏览按目的地整理的行程故事。
+行迹 WalkEarth 是一个面向中文徒步用户的地图与轨迹工具。你可以在地图上按空间范围与关键词检索路线、对比多条轨迹海拔、在本地管理大容量个人轨迹，也可以浏览按目的地整理的行程故事。
 
 [在线体验](https://yueyaogu.top/walkearth#/search) · [香港步道示例｜大潭郊遊徑](https://yueyaogu.top/walkearth/index.html#/route/hk-cty_1) · [行程故事](https://yueyaogu.top/walkearth/index.html#/share)
 
-## 功能
+## 核心功能
 
-- **发现路线** — 按城市、路线名或标签搜索，按距离、爬升、耗时和难度筛选。结果按来源分组，可只看官方步道或已收藏的路线。
-- **路线详情** — 查看轨迹地图、路线数据与实景图库。有海拔数据的路线可查看海拔剖面。完整轨迹可下载为 GPX、KML 或 GeoJSON。
-- **地图工作台** — 按路线分组或当前地图视野批量选线，最多叠加 12 条公共或个人轨迹。
-- **我的轨迹** — 导入 GPX 或 KML（含 `gx:Track`），也可以从路线详情添加跟随记录。轨迹以 WGS-84 保存在当前浏览器，可重命名和导出 GPX。
-- **行程故事** — 按目的地浏览路线故事，横向浏览实景照片。照片标注作者、来源和许可，未核实具体拍摄路段的照片标为「目的地参考景观」。
+- **发现路线（PostGIS 空间引擎 + 离线自动降级）** — 接入 PostgreSQL/PostGIS（`pg_trgm` 繁简模糊检索、`GiST` 地图视野 `bbox` 检索与 `ST_DWithin` 附近路线），无后端时自动无感降级为静态快照目录。
+- **路线详情** — 查看轨迹地图、路线遥测参数、30m DEM 海拔剖面与实景图库灯箱；支持高德/腾讯导航唤起、一键复制 GCJ-02 坐标及完整 WGS-84 GPX / KML / GeoJSON 下载。
+- **地图工作台** — 支持全库路线与个人轨迹同屏叠加（最多 12 条）、图层搜索与分组折叠、多轨海拔剖面叠图对比，以及合并导出 GeoJSON。
+- **我的轨迹（IndexedDB + 浏览器直解 KMZ）** — 个人轨迹升级至 `IndexedDB` 本地持久化存储（自动无损迁移旧版 `localStorage`），支持直接拖入 `.gpx`、`.kml` 和 `.kmz` 压缩包，无需手动解压。
+- **行程故事 & 明信片工坊** — 按目的地浏览实景故事与图库灯箱；个人轨迹支持编辑手记与纯浏览器本地生成 3:4（1080×1440 PNG）行迹明信片。
 
-## 路线数据
+## 真实轨迹数据与合规标注
 
-香港步道目录收录香港渔农自然护理署公开图层中的 157 条连续单线步道。首屏只加载路线信息和预览点，查看详情、叠加或导出时再按需读取完整轨迹。官方图层提供的是二维线路，缺失的实测海拔与时间数据在界面中标为未提供。程序生成的示例路线标为「非实测 · 模拟轨迹」。
+- **157 条香港官方步道（AFCD / CSDI）**：收录香港渔农自然护理署公开远足径，并已通过 AWS Terrarium 30m DEM 补充地形高程剖面与爬升估算（界面显式标注来源）。
+- **7 条内地经典实测路线（OpenStreetMap / ODbL 1.0）**：包含武功山、杭州西湖标毅线、北京西山三峰、四姑娘山长坪沟、莫干山古道、黄山登山线与深圳梧桐山，保留原生多段几何（`MultiLineString`）并补充 30m DEM 高程。
+- **示例路线**：保留「兰州黄河风情线」作为程序模拟对照样本，界面显式标注「非实测 · 模拟轨迹」。
 
-可批量导入香港官方 GeoJSON，或将本地 KML/KMZ 转换为路线目录。请仅发布自己拥有或获准再发布的轨迹。本地输入目录 `tools/kml-input/` 中的轨迹文件默认由 Git 忽略。[数据来源、授权及导入说明](tools/README.md)
+## 开发、构建与测试
 
-## 本地运行
-
-前端使用原生 HTML、CSS 和 JavaScript，无需安装前端依赖或运行构建工具。在仓库根目录启动静态文件服务器。
+前端已收敛为 **Vite + TypeScript** 工程：
 
 ```sh
-python -m http.server 8000
+# 1. 安装前端依赖（Node 20+）
+npm install
+
+# 2. 启动 Vite 开发服务（自动代理 /api -> 127.0.0.1:8011）
+npm run dev
+
+# 3. 类型检查 + 构建生产静态产物到 dist/
+npm run build
+
+# 4. 运行前端单元测试（Vitest：坐标转换、多段轨迹、Deflate KMZ 直解）
+npm test
+
+# 5. 运行后端空间 API 集成测试（Pytest + PostGIS）
+backend/.venv/Scripts/python -m pytest tests/test_api.py -v
 ```
 
-打开 [本地预览](http://localhost:8000/) 即可使用静态路线目录和随站点发布的图库。普通本地预览用轨迹示意图展示路线，WorkBuddy 预览通过本地代理加载腾讯地图。
-
-可选的 FastAPI 和 PostgreSQL/PostGIS 服务提供路线列表、详情、轨迹与下载接口。路线详情优先读取 API，服务不可用时回退到静态数据。数据库初始化、路线与照片导入、API 启动方式见[路线服务运行手册](backend/README.md)。
+后端部署与数据库初始化说明见 [路线服务运行手册](backend/README.md)，数据导入脚本见 [tools/README.md](tools/README.md)。
 
 ## 发布与部署
 
-仓库根目录的 `index.html` 和 `assets/` 是静态站点源码。修改静态资源后，从仓库根目录重新生成 `dist/`。
-
 ```sh
+# 校验并生成无 Key 的 dist/ 静态快照
 python tools/publish-static.py
+
+# 生成 Netcatty / SFTP 可直接上传的含生产 Key 发布包（输出至已 gitignore 的 backend/.data/deploy-bundle/）
+# PowerShell: $env:TMAP_KEY="你的生产Key"; python tools/build-deploy.py
 ```
 
-[部署脚本](deploy-to-aliyun.sh)要求通过环境变量提供 `ALIYUN_USER`。如需启用腾讯地图底图，可通过 `TMAP_KEY` 提供地图 Key，脚本会将其注入临时部署产物。发布脚本会拒绝包含 `key` 参数的腾讯地图 SDK 标签。如仍在使用旧版曾提交到 Git 历史中的 Key，请在腾讯位置服务控制台吊销并替换，按生产域名设置 Referer 白名单。
-
-部署凭据通过环境变量或服务器配置提供。静态资源的压缩和缓存规则见 [Nginx 示例配置](nginx-walkearth.conf)。
+[部署脚本](deploy-to-aliyun.sh) 支持通过 `ALIYUN_HOST`、`ALIYUN_USER`、`ALIYUN_PATH` 与 `TMAP_KEY` 自动构建并发布 `dist/`。静态资源缓存与 API 反代规则见 [Nginx 示例配置](nginx-walkearth.conf)。

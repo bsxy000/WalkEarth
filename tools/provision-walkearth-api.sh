@@ -10,7 +10,7 @@ release=$PWD
 getent passwd "$reader" >/dev/null ||
     useradd --system --user-group --home-dir "$app" --no-create-home --shell /usr/sbin/nologin "$reader"
 install -d -m 0755 "$app"
-cp -a backend dist assets launch-seed.json "$app/"
+cp -a backend dist assets tools launch-seed.json "$app/"
 python3 -m venv "$app/.venv"
 "$app/.venv/bin/pip" install --disable-pip-version-check -r "$app/backend/requirements.txt"
 
@@ -30,6 +30,10 @@ runuser -u postgres -- env WALKEARTH_DATA="$data" DATABASE_URL="dbname=walkearth
     "$app/.venv/bin/python" -m backend.import_lanzhou launch-seed.json
 runuser -u postgres -- env WALKEARTH_DATA="$data" DATABASE_URL="dbname=walkearth host=/var/run/postgresql" \
     "$app/.venv/bin/python" -m backend.import_catalog --all-afcd
+if [ -f "$app/assets/tracks/osm/catalog.json" ]; then
+    runuser -u postgres -- env WALKEARTH_DATA="$data" DATABASE_URL="dbname=walkearth host=/var/run/postgresql" \
+        "$app/.venv/bin/python" "$app/tools/import_osm_routes.py" --from-local
+fi
 
 runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d walkearth <<'SQL'
 DO $$

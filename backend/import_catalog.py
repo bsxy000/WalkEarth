@@ -36,7 +36,11 @@ def track_geojson(gpx):
             lng, lat = float(point.attrib["lon"]), float(point.attrib["lat"])
             if not (-180 <= lng <= 180 and -90 <= lat <= 90):
                 raise ValueError("GPX 经纬度超出范围")
-            coordinates.append([lng, lat])
+            ele_el = point.find(GPX_NS + "ele")
+            if ele_el is not None and ele_el.text:
+                coordinates.append([lng, lat, float(ele_el.text)])
+            else:
+                coordinates.append([lng, lat])
         if len(coordinates) >= 2:
             lines.append(coordinates)
     if not lines:
@@ -67,10 +71,21 @@ def import_routes(conn, all_routes):
         prefix = f"tracks/{public_id}/{digest}"
         downloads = {fmt: f"{prefix}/track.{fmt}" for fmt in files}
         original = f"original/{prefix}/track.gpx"
+        hk_district_map = {
+            "香港島": "港岛", "西貢": "西贡", "西贡": "西贡", "大嶼山": "大屿山",
+            "新界北區": "新界北", "新界中區": "新界中", "新界西區": "新界西",
+        }
+        sub_district = hk_district_map.get(item["region"], item["region"] or "香港")
         meta = {
-            "sourceUrl": SOURCE_URL, "credit": CREDIT, "province": "中国香港",
-            "location": "香港 · " + item["region"], "grade": item["grade"],
-            "distance": item["distance"], "gain": None, "duration": None,
+            "sourceUrl": SOURCE_URL, "credit": CREDIT,
+            "countryCode": "CN", "country": "中国", "adminRegion": "香港",
+            "province": "香港", "region": item["region"],
+            "location": f"中国 · 香港 · {sub_district}", "grade": item["grade"],
+            "distance": item["distance"],
+            "gain": item.get("gain"),
+            "duration": item.get("duration"),
+            "elevationRange": item.get("elevationRange"),
+            "elevationSource": item.get("elevationSource"),
             "tags": [item["kind"], item["en"]], "start": item["start"], "end": item["end"],
             "desc": f'{item["name"]}。官方标示长度 {item["distance"]} 公里。'
         }
@@ -78,15 +93,24 @@ def import_routes(conn, all_routes):
             meta["desc"] = f'{item["name"]}，{item["start"]} 至 {item["end"]}。官方标示长度 {item["distance"]} 公里。'
         with conn.transaction():
             route_id = conn.execute("""
-                INSERT INTO wg_route (public_id, source, source_route_id, name, city, difficulty, search_text, details, published)
-                VALUES (%s, 'afcd', %s, %s, '中国香港', %s, %s, %s, true)
+                INSERT INTO wg_route (
+                    public_id, source, source_route_id, name, country_code, country, admin_region, city,
+                    difficulty, search_text, details,
+                    distance_km, gain_m, duration_h, elevation_source, published, updated_at
+                )
+                VALUES (%s, 'afcd', %s, %s, 'CN', '中国', '香港', %s, %s, %s, %s, %s, %s, %s, %s, true, now())
                 ON CONFLICT (source, source_route_id) DO UPDATE SET
-                    name = excluded.name, difficulty = excluded.difficulty,
-                    search_text = excluded.search_text, details = excluded.details
+                    name = excluded.name, country_code = excluded.country_code, country = excluded.country,
+                    admin_region = excluded.admin_region, city = excluded.city,
+                    difficulty = excluded.difficulty,
+                    search_text = excluded.search_text, details = excluded.details,
+                    distance_km = excluded.distance_km, gain_m = excluded.gain_m,
+                    duration_h = excluded.duration_h, elevation_source = excluded.elevation_source,
+                    updated_at = now()
                 RETURNING id
-            """, (public_id, key, item["name"], item["difficulty"],
-                  " ".join(item[field] or "" for field in ("name", "alias", "en", "start", "end", "region", "kind")),
-                  Jsonb(meta))).fetchone()[0]
+            """, (public_id, key, item["name"], sub_district, item["difficulty"],
+                  " ".join(["中国", "香港", "中国香港", sub_district] + [item[field] or "" for field in ("name", "alias", "en", "start", "end", "region", "kind")]),
+                  Jsonb(meta), item["distance"], item.get("gain"), item.get("duration"), item.get("elevationSource"))).fetchone()[0]
             if not conn.execute(
                 "SELECT 1 FROM wg_route_track WHERE route_id = %s AND sha256 = %s", (route_id, digest)
             ).fetchone():
@@ -98,7 +122,7 @@ def import_routes(conn, all_routes):
                     INSERT INTO wg_route_track
                         (route_id, version, input_crs, sha256, point_count, original_key, download_keys, preview)
                     VALUES (%s, (SELECT coalesce(max(version), 0) + 1 FROM wg_route_track WHERE route_id = %s),
-                        'WGS-84', %s, %s, %s, %s, ST_Multi(ST_Simplify(ST_GeomFromGeoJSON(%s), 0.00003, true)))
+                        'WGS-84', %s, %s, %s, %s, ST_Multi(ST_Force2D(ST_Simplify(ST_GeomFromGeoJSON(%s), 0.00003, true))))
                 """, (route_id, route_id, digest, sum(map(len, geometry["coordinates"])),
                       original, Jsonb(downloads), json.dumps(geometry)))
         print(public_id)

@@ -1,11 +1,10 @@
 /* ============================================================
-   data.js — 示例路线库
+   data.js — 示例路线库与轨迹加载（支持多段 MultiLineString）
    存储层统一 WGS-84，展示层再转 GCJ-02。
-   真实产品应把这里换成服务端路线库 / 用户上传的 GPX。
    ============================================================ */
 (function (global) {
   'use strict';
-  const WE = global.WE, geo = WE.geo, util = WE.util;
+  const WE = global.WE, geo = WE.geo;
 
   function makeRoute(cfg) {
     const gen = geo.generateTrack({
@@ -21,11 +20,13 @@
     return Object.assign({}, cfg, {
       source: 'demo',
       points: gen.points,
+      segments: [gen.points],
       surfaces: gen.surfaces,
       distance: +realDist.toFixed(1),
       gain: Math.round(realGain),
       elevation: gen.points.map(p => p[2]),
       photos,
+      bbox: geo.boundsOf(gen.points),
       elevationRange: [Math.min.apply(null, gen.points.map(p => p[2])), Math.max.apply(null, gen.points.map(p => p[2]))]
     });
   }
@@ -34,6 +35,7 @@
     makeRoute({
       id: 'wugongshan', name: '武功山反穿 · 金顶日出',
       city: '萍乡', province: '江西', location: '江西 · 萍乡 · 武功山',
+      start: '沈子村', end: '龙山村',
       center: [114.168, 27.452], distance: 23.6, gain: 1850, duration: 9.5,
       difficulty: 'hard', rating: 4.9, reviews: 1286, shape: 'loop', seed: 3, baseEle: 620,
       tags: ['高山草甸', '日出', '露营', '经典反穿'],
@@ -46,6 +48,7 @@
     makeRoute({
       id: 'xihu-trail', name: '西湖群山越野 · 九溪十八涧环线',
       city: '杭州', province: '浙江', location: '浙江 · 杭州 · 西湖群山',
+      start: '九溪烟树', end: '九溪烟树',
       center: [120.108, 30.218], distance: 18.2, gain: 820, duration: 5.8,
       difficulty: 'moderate', rating: 4.8, reviews: 2143, shape: 'loop', seed: 7, baseEle: 45,
       tags: ['越野跑', '茶园', '近郊', '可通勤'],
@@ -58,6 +61,7 @@
     makeRoute({
       id: 'xiangshan-yangtai', name: '香山 — 阳台山穿越',
       city: '北京', province: '北京', location: '北京 · 海淀 · 西山',
+      start: '香山公园北门', end: '大觉寺',
       center: [116.193, 39.994], distance: 15.4, gain: 950, duration: 5.5,
       difficulty: 'moderate', rating: 4.7, reviews: 986, shape: 'point', seed: 11, baseEle: 130,
       tags: ['近郊', '古道', '秋色', '可公交'],
@@ -70,6 +74,7 @@
     makeRoute({
       id: 'changpinggou', name: '四姑娘山 · 长坪沟徒步',
       city: '阿坝', province: '四川', location: '四川 · 阿坝 · 四姑娘山',
+      start: '喇嘛寺', end: '木骡子',
       center: [102.898, 31.056], distance: 28.4, gain: 1180, duration: 10.2,
       difficulty: 'hard', rating: 4.9, reviews: 672, shape: 'outback', seed: 17, baseEle: 3200,
       tags: ['雪山', '高海拔', '栈道', '摄影'],
@@ -82,6 +87,7 @@
     makeRoute({
       id: 'maclehose', name: '麦理浩径二段 · 浪茄至赤径',
       city: '中国香港', province: '中国香港', location: '中国香港 · 西贡 · 麦理浩径',
+      start: '浪茄', end: '北潭凹',
       center: [114.352, 22.401], distance: 13.5, gain: 650, duration: 5.0,
       difficulty: 'moderate', rating: 4.9, reviews: 1534, shape: 'point', seed: 23, baseEle: 30,
       tags: ['海岸线', '海滩', '英文路标', '一日行'],
@@ -94,6 +100,7 @@
     makeRoute({
       id: 'moganshan', name: '莫干山竹海环线 · 庾村起环',
       city: '湖州', province: '浙江', location: '浙江 · 湖州 · 德清',
+      start: '庾村广场', end: '庾村广场',
       center: [119.898, 30.601], distance: 9.8, gain: 380, duration: 3.2,
       difficulty: 'easy', rating: 4.6, reviews: 1876, shape: 'loop', seed: 29, baseEle: 90,
       tags: ['亲子', '竹林', '轻松', '民宿'],
@@ -106,6 +113,7 @@
     makeRoute({
       id: 'huangshan', name: '黄山北海环线 · 云谷寺上',
       city: '黄山', province: '安徽', location: '安徽 · 黄山 · 汤口',
+      start: '云谷寺', end: '慈光阁',
       center: [118.172, 30.135], distance: 20.6, gain: 1420, duration: 8.0,
       difficulty: 'hard', rating: 4.9, reviews: 2941, shape: 'loop', seed: 31, baseEle: 480,
       tags: ['名山', '日出', '奇松', '石阶'],
@@ -118,6 +126,7 @@
     makeRoute({
       id: 'wutongshan', name: '梧桐山泰山涧 · 好汉坡登顶',
       city: '深圳', province: '广东', location: '广东 · 深圳 · 罗湖',
+      start: '梧桐山北门', end: '大梧桐顶',
       center: [114.203, 22.572], distance: 11.2, gain: 720, duration: 4.5,
       difficulty: 'moderate', rating: 4.7, reviews: 3208, shape: 'outback', seed: 37, baseEle: 60,
       tags: ['深圳最高峰', '溯溪', '夜爬', '城市近郊'],
@@ -130,6 +139,7 @@
     makeRoute({
       id: 'lanzhou-easy', name: '兰州黄河风情线 · 滨河慢行',
       city: '兰州', province: '甘肃', location: '甘肃 · 兰州 · 城关',
+      start: '中山桥', end: '水车博览园',
       center: [103.842, 36.061], distance: 7.4, gain: 45, duration: 1.8,
       difficulty: 'easy', rating: 4.4, reviews: 421, shape: 'point', seed: 41, baseEle: 1520,
       tags: ['城市漫步', '黄河', '平路', '无障碍'],
@@ -141,13 +151,26 @@
     })
   ];
 
+  function extractGeoJsonSegments(geometry) {
+    if (!geometry) return [];
+    if (geometry.type === 'MultiLineString' && Array.isArray(geometry.coordinates)) {
+      return geometry.coordinates.filter(seg => Array.isArray(seg) && seg.length >= 2);
+    }
+    if (geometry.type === 'LineString' && Array.isArray(geometry.coordinates) && geometry.coordinates.length >= 2) {
+      return [geometry.coordinates];
+    }
+    return [];
+  }
+
   WE.data = {
     routes,
+    extractGeoJsonSegments,
     getById(id) { return this.routes.find(r => r.id === id) || null; },
     cities: Array.from(new Set(routes.map(r => r.city))),
     addRoutes(incoming, prepend = false) {
       const normalized = incoming.map(route => {
-        const points = route.points || route.previewPoints || [];
+        const segs = geo.normalizeSegments(route.segments || route.points || route.previewPoints);
+        const points = geo.flattenSegments(segs);
         const elevations = points.map(point => point[2]).filter(Number.isFinite);
         return Object.assign({
           location: route.city || '未分类',
@@ -161,13 +184,14 @@
           highlights: [],
           surfaces: [],
           surfaceTypes: [],
+          segments: segs,
           hasTrack: !!(route.fileKey || route.hasTrack || points.length > 1),
-          gain: points.length && points.every(p => Number.isFinite(p[2])) ? geo.gainOf(points) : (route.gain != null ? route.gain : null),
+          gain: segs.length && points.every(p => Number.isFinite(p[2])) ? geo.gainOf(segs) : (route.gain != null ? route.gain : null),
           elevation: elevations,
           elevationRange: elevations.length === points.length && elevations.length
             ? [Math.min(...elevations), Math.max(...elevations)]
             : null,
-          bbox: route.bbox || geo.boundsOf(points)
+          bbox: route.bbox || geo.boundsOf(segs)
         }, route);
       });
       if (prepend) this.routes.unshift(...normalized);
@@ -187,7 +211,8 @@
         return {
           id: 'hk-' + t.key, fileKey: t.key, name: t.name, city: '中国香港', province: '中国香港',
           location: '香港 · ' + t.region, region: t.region,
-          points, previewPoints: preview.length ? preview : geo.samplePoints(points, 32),
+          points, segments: points.length > 1 ? [points] : [],
+          previewPoints: preview.length ? preview : geo.samplePoints(points, 32),
           previewOnly: !full, trackLoaded: !!full, bbox,
           pointCount: t.pointCount || (full ? full.length : undefined),
           distance: t.distance, gain: null,
@@ -200,13 +225,19 @@
       });
       this.addRoutes(catalog, true);
     },
-    displayPoints(route) {
+    displaySegments(route) {
       if (!route) return [];
-      if (route.trackLoaded && route.points && route.points.length) return route.points;
-      return route.previewPoints || route.points || [];
+      if (route.trackLoaded && route.segments && route.segments.length) return route.segments;
+      if (route.trackLoaded && route.points && route.points.length > 1) return [route.points];
+      const preview = route.previewPoints || route.points || [];
+      return preview.length > 1 ? [preview] : [];
+    },
+    displayPoints(route) {
+      return geo.flattenSegments(this.displaySegments(route));
     },
     hasFullTrack(route) {
-      return !!(route && !route.previewOnly && route.points && route.points.length > 1);
+      if (!route || route.previewOnly) return false;
+      return geo.normalizeSegments(route.segments || route.points).length > 0;
     },
     afcdTrackUrl(fileKey, format) {
       return new URL('./assets/tracks/afcd/' + encodeURIComponent(fileKey) + '.' + format, document.baseURI).href;
@@ -224,32 +255,33 @@
       this._trackJobs = this._trackJobs || new Map();
       if (this._trackJobs.has(route.id)) return this._trackJobs.get(route.id);
       const job = (async () => {
-        let points = null;
+        let segments = [];
         try {
           const res = await fetch('/api/v1/routes/' + encodeURIComponent(route.id) + '/track?detail=full', { signal: AbortSignal.timeout(5000) });
           const type = res.headers.get('content-type') || '';
           if (res.ok && type.includes('json')) {
             const track = await res.json();
-            const geometry = track.geometry;
-            if (geometry?.type === 'MultiLineString' && geometry.coordinates?.length === 1) points = geometry.coordinates[0];
-            else if (geometry?.type === 'LineString') points = geometry.coordinates;
+            segments = extractGeoJsonSegments(track.geometry);
           }
         } catch (e) { /* 静态回退 */ }
-        if ((!points || points.length < 2) && route.fileKey) {
+        if (!segments.length && route.fileKey) {
           const res = await fetch(this.afcdTrackUrl(route.fileKey, 'gpx'), { signal: AbortSignal.timeout(5000) });
           if (!res.ok) throw new Error('轨迹文件加载失败');
-          points = geo.parseGPX(await res.text(), 'wgs84').points;
+          const parsed = geo.parseGPX(await res.text(), 'wgs84');
+          segments = parsed.segments;
         }
-        if (!points || points.length < 2) throw new Error('路线轨迹不可用');
+        if (!segments.length) throw new Error('路线轨迹不可用');
+        const points = geo.flattenSegments(segments);
+        route.segments = segments;
         route.points = points;
         route.previewOnly = false;
         route.trackLoaded = true;
-        route.bbox = route.bbox || geo.boundsOf(points);
+        route.bbox = route.bbox || geo.boundsOf(segments);
         const elevations = points.map(point => point[2]).filter(Number.isFinite);
         route.elevation = elevations;
         if (elevations.length === points.length && elevations.length) {
           route.elevationRange = [Math.min(...elevations), Math.max(...elevations)];
-          route.gain = geo.gainOf(points);
+          route.gain = geo.gainOf(segments);
         }
         return route;
       })().finally(() => this._trackJobs.delete(route.id));
@@ -287,8 +319,8 @@
       author: '徒步的小满', date: '2026-10-18', avatar: '满',
       lead: '反穿武功山的第二天，我们在海拔 1900 米的草甸上醒来。风把帐篷吹得猎猎作响，拉开拉链的那一刻，整片山谷都藏在云里。后来我才明白，看日出这件事，最重要的不是太阳，而是你愿意为它走的那些路。',
       chapters: [
-        { time: 'DAY 1 · 06:40', title: '沈子村，出发前的沉默', text: '清晨的沈子村还没有完全醒。我们Check完装备，把多余的东西塞进背包底层。今天的路很长，轻装是唯一的共识。前两个小时是连续的石阶，海拔从 600 米慢慢爬到 1000 米，身体在沉默中逐渐进入状态。', photo: 0 },
-        { time: 'DAY 1 · 13:20', title: '好汉坡，和自己的一次谈判', text: '好汉坡是整条线路最硬的骨头。600 米的连续爬升没有树荫，只有草甸和风。走到一半的时候我开始数脚步，数到三百就休息十秒。同行的伙伴说，徒步最诚实的时刻就是这种时候——没有风景，只有你和你的 legs。', photo: 1 },
+        { time: 'DAY 1 · 06:40', title: '沈子村，出发前的沉默', text: '清晨的沈子村还没有完全醒。我们检查完装备，把多余的东西塞进背包底层。今天的路很长，轻装是唯一的共识。前两个小时是连续的石阶，海拔从 600 米慢慢爬到 1000 米，身体在沉默中逐渐进入状态。', photo: 0 },
+        { time: 'DAY 1 · 13:20', title: '好汉坡，和自己的一次谈判', text: '好汉坡是整条线路最硬的骨头。600 米的连续爬升没有树荫，只有草甸和风。走到一半的时候我开始数脚步，数到三百就休息十秒。同行的伙伴说，徒步最诚实的时刻就是这种时候——没有风景，只有你和脚步。', photo: 1 },
         { time: 'DAY 1 · 18:05', title: '吊马桩，云在脚下', text: '扎好营，太阳正好落到山脊背后。云海从山谷里慢慢升上来，把远处的山峰变成一座座孤岛。我们坐在帐篷外煮面，谁都不太说话。', photo: 2 },
         { time: 'DAY 2 · 05:12', title: '金顶，等一场日出', text: '闹钟响的时候天还是蓝黑色的。裹着睡袋走到观景台，风大得站不稳。等了四十分钟，天边终于裂开一道橙色的缝——然后整片云海被点亮。那一刻，昨天的所有腿酸都值了。', photo: 0 }
       ]

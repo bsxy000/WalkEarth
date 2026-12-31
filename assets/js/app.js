@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — Hash 路由 / 导航状态 / 应用启动
+   app.js — Hash 路由 / 导航状态 / 零阻塞应用启动
    ============================================================ */
 (function (global) {
   'use strict';
@@ -37,10 +37,10 @@
     let page, params = {};
     switch (parts[0]) {
       case 'route': page = WE.pages.detail; params = { id: decodeURIComponent(parts[1] || '') }; break;
-      case 'workbench': page = WE.pages.workbench; break;
+      case 'workbench': page = WE.pages.workbench; params = query; break;
       case 'my-tracks': page = WE.pages.my; break;
       case 'share': page = WE.pages.share; params = query; break;
-      default: page = WE.pages.search;
+      default: page = WE.pages.search; params = query;
     }
     try {
       cleanup = page(params) || null;
@@ -60,26 +60,32 @@
 
     util.$('#btnSearchTop').addEventListener('click', () => {
       if (navKey(parse().path) !== 'search') location.hash = '#/search';
-      setTimeout(() => { const el = util.$('#qInput'); if (el) el.focus(); }, 80);
+      setTimeout(() => { const el = util.$('#qInput'); if (el) el.focus(); }, 60);
     });
     util.$('#btnAvatar').addEventListener('click', () => {
+      const total = WE.data.routes.length;
+      const official = WE.data.routes.filter(r => r.source === 'afcd').length;
+      const mine = WE.storage.read().length;
+      const favs = WE.storage.favoriteIds().length;
       WE.modal({
-        title: '行迹 WalkEarth',
-        body: `<div class="section-text" style="font-size:13px">
-          <p>一个面向中文徒步用户的轨迹产品原型：以 AllTrails 的「地图 + 数据 + 动作」同屏结构为主，叠加两步路的国内路线组织与 komoot 的路面分层。</p>
-          <div class="stat-grid" style="margin-top:12px">
-            <div class="stat-cell"><div class="stat-label">坐标系</div><div style="font-weight:700;font-size:13px;margin-top:4px">WGS-84 存储 / GCJ-02 展示</div></div>
-            <div class="stat-cell"><div class="stat-label">底图</div><div style="font-weight:700;font-size:13px;margin-top:4px">国内合规位置服务</div></div>
+        title: '关于 · 行迹 WalkEarth',
+        body: `<div class="section-text" style="font-size:13.5px">
+          <p>面向中文徒步用户的地图与轨迹工具——以当代测绘志的清晰秩序，将发现路线、工作台叠图、个人轨迹与行程故事汇于一处。</p>
+          <div class="stat-grid" style="margin-top:14px">
+            <div class="stat-cell"><div class="stat-label">已收录路线</div><div class="stat-value mono-num" style="font-size:18px">${total}<small>条（含 ${official} 官方）</small></div></div>
+            <div class="stat-cell"><div class="stat-label">本地轨迹 / 收藏</div><div class="stat-value mono-num" style="font-size:18px">${mine} <small>/ ${favs}</small></div></div>
+            <div class="stat-cell"><div class="stat-label">坐标基准</div><div style="font-weight:700;font-size:12.5px;margin-top:4px">WGS-84 存 / GCJ-02 显</div></div>
+            <div class="stat-cell"><div class="stat-label">当前底图</div><div style="font-weight:700;font-size:12.5px;margin-top:4px">${WE.map.hasSDK ? '腾讯地图 GL' : '等高线示意图'}</div></div>
           </div>
-          <p class="tiny muted" style="margin-top:12px">路线库包含香港渔护署公开步道与标注为模拟的示例路线。个人导入的轨迹保存在当前浏览器。</p>
+          <p class="tiny muted" style="margin-top:14px">公开步道保留官方版权与原数据说明；程序生成的演示路线显式标注「非实测 · 模拟轨迹」；个人导入轨迹仅保存在当前浏览器。</p>
         </div>`,
-        foot: `<button class="btn btn-primary" data-close>知道了</button>`
+        foot: `<button class="btn btn-primary" type="button" data-close>知道了</button>`
       });
     });
   }
 
-  function start() { WE.map.ready.then(init); }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+  /* 零阻塞启动：不再等待腾讯地图 SDK 超时（原最多 5 秒白屏），地图异步就绪后无缝热升级 */
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
 
 })(window);

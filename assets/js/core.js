@@ -1,6 +1,6 @@
 /* ============================================================
-   core.js — 坐标转换 / GPX / 轨迹生成 / 图形工具 / 通用 UI
-   全局命名空间 WE
+   core.js — 坐标转换 / GPX / KML / 多段轨迹 / 图形工具 / 通用 UI
+   全局命名空间 WE（保持 Node VM 安全，不在顶层访问 document）
    ============================================================ */
 (function (global) {
   'use strict';
@@ -22,12 +22,27 @@
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     },
     debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(this, a), ms); }; },
+    safeUrl(value) {
+      if (!value) return '';
+      try {
+        const base = typeof location !== 'undefined' ? location.href : 'https://walkearth.local/';
+        const url = new URL(value, base);
+        if ((typeof location !== 'undefined' && url.origin === location.origin) ||
+            (url.protocol === 'https:' && !url.username && !url.password)) {
+          return url.href;
+        }
+      } catch (e) { /* 无效链接 */ }
+      return '';
+    },
     download(content, filename, mime) {
-      const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+      const blob = content instanceof Blob ? content : new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 1200);
+    },
+    prefersReducedMotion() {
+      return typeof global.matchMedia === 'function' && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
     }
   };
 
@@ -84,11 +99,42 @@
     const fn = to === 'wgs' ? geo.gcj2wgs : geo.wgs2gcj;
     return points.map(p => { const c = fn(p[0], p[1]); return p.length > 2 ? [c[0], c[1], p[2]] : c; });
   };
+  /** 多段轨迹统一归一化为 Point[][]（兼容 Point[] / Point[][] / {segments, points}） */
+  geo.normalizeSegments = function (input) {
+    if (!input) return [];
+    if (Array.isArray(input)) {
+      if (!input.length) return [];
+      // Point[] -> [[lng, lat, ...], ...] vs Point[][] -> [[[lng, lat], ...], ...]
+      if (Array.isArray(input[0]) && typeof input[0][0] === 'number') {
+        return input.length >= 2 ? [input] : [];
+      }
+      return input.filter(seg => Array.isArray(seg) && seg.length >= 2);
+    }
+    if (Array.isArray(input.segments) && input.segments.length) {
+      return geo.normalizeSegments(input.segments);
+    }
+    if (Array.isArray(input.points) && input.points.length >= 2) {
+      return [input.points];
+    }
+    return [];
+  };
+  geo.flattenSegments = function (input) {
+    const segs = geo.normalizeSegments(input);
+    if (segs.length === 1) return segs[0];
+    return segs.reduce((acc, seg) => acc.concat(seg), []);
+  };
+  geo.convertSegments = function (segments, to) {
+    return geo.normalizeSegments(segments).map(seg => geo.convertTrack(seg, to));
+  };
 
   /* ---------------- GPX ---------------- */
-  geo.buildGPX = function (points, name, desc) {
+  geo.buildGPX = function (input, name, desc) {
     const esc = util.esc;
-    const pts = points.map(p => `      <trkpt lat="${p[1].toFixed(7)}" lon="${p[0].toFixed(7)}">${p.length > 2 ? `\n        <ele>${p[2].toFixed(1)}</ele>` : ''}\n      </trkpt>`).join('\n');
+    const segs = geo.normalizeSegments(input);
+    const segXml = segs.map(seg => {
+      const pts = seg.map(p => `      <trkpt lat="${p[1].toFixed(7)}" lon="${p[0].toFixed(7)}">${p.length > 2 && Number.isFinite(p[2]) ? `\n        <ele>${p[2].toFixed(1)}</ele>` : ''}\n      </trkpt>`).join('\n');
+      return `    <trkseg>\n${pts}\n    </trkseg>`;
+    }).join('\n');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="WalkEarth 行迹" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
@@ -97,15 +143,20 @@
   </metadata>
   <trk>
     <name>${esc(name || 'Track')}</name>
-    <trkseg>
-${pts}
-    </trkseg>
+${segXml}
   </trk>
 </gpx>`;
   };
-  geo.buildKML = function (points, name, desc) {
+  geo.buildKML = function (input, name, desc) {
     const esc = util.esc;
-    const coords = points.map(p => `${p[0].toFixed(7)},${p[1].toFixed(7)}${p.length > 2 && Number.isFinite(p[2]) ? `,${p[2].toFixed(1)}` : ''}`).join(' ');
+    const segs = geo.normalizeSegments(input);
+    const lineOf = seg => {
+      const coords = seg.map(p => `${p[0].toFixed(7)},${p[1].toFixed(7)}${p.length > 2 && Number.isFinite(p[2]) ? `,${p[2].toFixed(1)}` : ''}`).join(' ');
+      return `<LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString>`;
+    };
+    const geom = segs.length > 1
+      ? `<MultiGeometry>${segs.map(lineOf).join('')}</MultiGeometry>`
+      : (segs[0] ? lineOf(segs[0]) : '');
     return `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
@@ -113,7 +164,7 @@ ${pts}
     <description>${esc(desc || '从行迹 WalkEarth 导出，坐标系统 WGS-84')}</description>
     <Placemark>
       <name>${esc(name || 'Track')}</name>
-      <LineString><tessellate>1</tessellate><coordinates>${coords}</coordinates></LineString>
+      ${geom}
     </Placemark>
   </Document>
 </kml>`;
@@ -121,27 +172,44 @@ ${pts}
   geo.parseGPX = function (text, coordSystem) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.querySelector('parsererror')) throw new Error('GPX 文件解析失败');
-    const nodes = Array.prototype.slice.call(doc.getElementsByTagName('trkpt')).concat(Array.prototype.slice.call(doc.getElementsByTagName('rtept')));
-    if (!nodes.length) throw new Error('文件中未找到轨迹点');
-    const pts = nodes.map(n => {
+    const parsePointNode = n => {
       const lng = parseFloat(n.getAttribute('lon')), lat = parseFloat(n.getAttribute('lat'));
       const eleEl = n.getElementsByTagName('ele')[0];
       const ele = eleEl ? parseFloat(eleEl.textContent) : NaN;
       if (!geo.validPoint(lng, lat)) return null;
       return Number.isFinite(ele) ? [lng, lat, ele] : [lng, lat];
-    }).filter(Boolean);
-    if (pts.length < 2) throw new Error('GPX 中至少需要两个有效轨迹点');
+    };
+    const segNodes = Array.prototype.slice.call(doc.getElementsByTagName('trkseg'));
+    let segments = [];
+    if (segNodes.length) {
+      segNodes.forEach(seg => {
+        const pts = Array.prototype.slice.call(seg.getElementsByTagName('trkpt')).map(parsePointNode).filter(Boolean);
+        if (pts.length >= 2) segments.push(pts);
+      });
+    }
+    if (!segments.length) {
+      const nodes = Array.prototype.slice.call(doc.getElementsByTagName('trkpt'))
+        .concat(Array.prototype.slice.call(doc.getElementsByTagName('rtept')));
+      const pts = nodes.map(parsePointNode).filter(Boolean);
+      if (pts.length >= 2) segments.push(pts);
+    }
+    if (!segments.length) throw new Error('GPX 中至少需要两个有效轨迹点');
     const nameEl = doc.getElementsByTagName('name')[0];
     const credit = doc.querySelector('metadata > desc')?.textContent;
     const system = coordSystem || 'wgs84';
-    const out = system === 'gcj02' ? geo.convertTrack(pts, 'wgs') : pts;
-    return { credit, name: nameEl ? nameEl.textContent : '导入的轨迹', points: out, coordSystem: system };
+    const outSegments = system === 'gcj02' ? geo.convertSegments(segments, 'wgs') : segments;
+    return {
+      credit,
+      name: nameEl ? nameEl.textContent : '导入的轨迹',
+      segments: outSegments,
+      points: geo.flattenSegments(outSegments),
+      coordSystem: system
+    };
   };
 
   /* ---------------- KML / KMZ ----------------
      支持标准 LineString/coordinates，以及 Google KML 扩展 gx:Track/gx:coord；
-     两步路等轨迹导出常用后者。默认坐标系 GCJ-02。
-     KMZ 是 zip 包（内含 doc.kml），需先解压，见 parseTrack 提示。 */
+     保留多段几何，避免跨段连直线。 */
   geo.parseKML = function (text, coordSystem) {
     const doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.querySelector('parsererror')) throw new Error('KML 文件解析失败');
@@ -149,37 +217,54 @@ ${pts}
     const localName = el => (el.localName || el.nodeName.split(':').pop()).toLowerCase();
     const descendants = (el, name) => Array.from(el.getElementsByTagName('*')).filter(node => localName(node) === name);
     const lineStrings = elements.filter(el => localName(el) === 'linestring');
-    const coordNodes = lineStrings.flatMap(line => descendants(line, 'coordinates'));
     const trackNodes = elements.filter(el => localName(el) === 'track');
-    const trackCoordNodes = trackNodes.flatMap(track => descendants(track, 'coord'));
-    if (!coordNodes.length && !trackCoordNodes.length) throw new Error('KML 中未找到可识别的轨迹坐标（LineString 或 gx:Track）');
+    if (!lineStrings.length && !trackNodes.length) throw new Error('KML 中未找到可识别的轨迹坐标（LineString 或 gx:Track）');
 
-    const pts = [];
-    const appendPoint = parts => {
-      if (parts.length < 2) return;
+    const parseCoordParts = parts => {
+      if (parts.length < 2) return null;
       const lng = parseFloat(parts[0]), lat = parseFloat(parts[1]);
       const ele = parseFloat(parts[2]);
-      if (!geo.validPoint(lng, lat)) return;
-      pts.push(Number.isFinite(ele) ? [lng, lat, ele] : [lng, lat]);
+      if (!geo.validPoint(lng, lat)) return null;
+      return Number.isFinite(ele) ? [lng, lat, ele] : [lng, lat];
     };
-    coordNodes.forEach(node => {
-      (node.textContent || '').trim().split(/\s+/).forEach(token => appendPoint(token.split(',')));
+
+    const segments = [];
+    lineStrings.forEach(line => {
+      const pts = [];
+      descendants(line, 'coordinates').forEach(node => {
+        (node.textContent || '').trim().split(/\s+/).forEach(token => {
+          const pt = parseCoordParts(token.split(','));
+          if (pt) pts.push(pt);
+        });
+      });
+      if (pts.length >= 2) segments.push(pts);
     });
-    // gx:Track 中每个 gx:coord 是一组以空格分隔的经度、纬度和海拔。
-    if (pts.length < 2) {
-      trackCoordNodes.forEach(node => appendPoint((node.textContent || '').trim().split(/[\s,]+/)));
+    if (!segments.length) {
+      trackNodes.forEach(track => {
+        const pts = [];
+        descendants(track, 'coord').forEach(node => {
+          const pt = parseCoordParts((node.textContent || '').trim().split(/[\s,]+/));
+          if (pt) pts.push(pt);
+        });
+        if (pts.length >= 2) segments.push(pts);
+      });
     }
-    if (pts.length < 2) throw new Error('至少需要两个有效轨迹点');
-    // 两步路默认导出 GCJ-02；项目存储层统一 WGS-84，故默认反解。
-    const out = coordSystem === 'wgs84' ? pts : geo.convertTrack(pts, 'wgs');
+    if (!segments.length) throw new Error('至少需要两个有效轨迹点');
+    const outSegments = coordSystem === 'wgs84' ? segments : geo.convertSegments(segments, 'wgs');
     const nameEl = elements.find(el => localName(el) === 'name' && (el.textContent || '').trim());
     let name = nameEl ? nameEl.textContent : '导入的轨迹';
     try { name = decodeURIComponent(name); } catch (e) { /* 保留原样 */ }
     const description = elements.find(el => localName(el) === 'description');
-    return { credit: description ? description.textContent : null, name: name || '导入的轨迹', points: out, coordSystem: coordSystem || 'gcj02' };
+    return {
+      credit: description ? description.textContent : null,
+      name: name || '导入的轨迹',
+      segments: outSegments,
+      points: geo.flattenSegments(outSegments),
+      coordSystem: coordSystem || 'gcj02'
+    };
   };
 
-  /** 自动识别 GPX / KML，统一返回 { name, points } */
+  /** 自动识别 GPX / KML，统一返回 { name, points, segments } */
   geo.parseTrack = function (text, filename, coordSystem) {
     const lower = String(filename || '').toLowerCase();
     const head = (text || '').replace(/^\s+/, '').slice(0, 400).toLowerCase();
@@ -198,9 +283,15 @@ ${pts}
   /* ---------------- 轨迹几何 ---------------- */
   geo.validPoint = (lng, lat) => Number.isFinite(lng) && Number.isFinite(lat)
     && Math.abs(lng) <= 180 && Math.abs(lat) <= 90;
-  geo.gainOf = function (points) {
-    if (!points.every(p => Number.isFinite(p[2]))) return null;
-    return Math.round(points.reduce((sum, p, i) => i ? sum + Math.max(0, p[2] - points[i - 1][2]) : 0, 0));
+  geo.gainOf = function (input) {
+    const segs = geo.normalizeSegments(input);
+    if (!segs.length) return null;
+    let total = 0;
+    for (const pts of segs) {
+      if (!pts.every(p => Number.isFinite(p[2]))) return null;
+      for (let i = 1; i < pts.length; i++) total += Math.max(0, pts[i][2] - pts[i - 1][2]);
+    }
+    return Math.round(total);
   };
   /** 抽稀轨迹点，供缩略图等轻量展示，避免投影完整航点数组。 */
   geo.samplePoints = function (points, max) {
@@ -213,8 +304,9 @@ ${pts}
     out.push(points[last]);
     return out;
   };
-  geo.boundsOf = function (points) {
-    if (!points || !points.length) return null;
+  geo.boundsOf = function (input) {
+    const points = geo.flattenSegments(input);
+    if (!points.length) return null;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     points.forEach(p => {
       minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
@@ -226,9 +318,12 @@ ${pts}
     if (!bbox || !view) return false;
     return bbox[0] <= view[2] && bbox[2] >= view[0] && bbox[1] <= view[3] && bbox[3] >= view[1];
   };
-  geo.distanceOf = function (points) {
+  geo.distanceOf = function (input) {
+    const segs = geo.normalizeSegments(input);
     let d = 0;
-    for (let i = 1; i < points.length; i++) d += geo.haversine(points[i - 1], points[i]);
+    for (const pts of segs) {
+      for (let i = 1; i < pts.length; i++) d += geo.haversine(pts[i - 1], pts[i]);
+    }
     return d;
   };
   geo.haversine = function (a, b) {
@@ -237,19 +332,23 @@ ${pts}
     const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
   };
-  geo.bounds = function (points) {
+  geo.bounds = function (input) {
+    const points = geo.flattenSegments(input);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     points.forEach(p => { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); });
     return { minX, minY, maxX, maxY };
   };
-  /** 将轨迹投影到 SVG 视口 */
+  /** 将轨迹投影到 SVG 视口（按纬度余弦修正宽高比，避免中高纬度被压扁） */
   geo.project = function (points, w, h, pad, bounds) {
     pad = pad == null ? 16 : pad;
     const b = bounds || geo.bounds(points);
-    const spanX = Math.max(b.maxX - b.minX, 1e-6), spanY = Math.max(b.maxY - b.minY, 1e-6);
+    const midLat = ((b.minY + b.maxY) / 2) || 30;
+    const cosLat = Math.max(0.25, Math.cos(midLat * PI / 180));
+    const spanX = Math.max((b.maxX - b.minX) * cosLat, 1e-6);
+    const spanY = Math.max(b.maxY - b.minY, 1e-6);
     const scale = Math.min((w - 2 * pad) / spanX, (h - 2 * pad) / spanY);
     const ox = (w - spanX * scale) / 2, oy = (h - spanY * scale) / 2;
-    return points.map(p => [ox + (p[0] - b.minX) * scale, h - oy - (p[1] - b.minY) * scale]);
+    return points.map(p => [ox + (p[0] - b.minX) * cosLat * scale, h - oy - (p[1] - b.minY) * scale]);
   };
 
   /* ---------------- 可控随机 & 轨迹生成 ---------------- */
@@ -277,8 +376,6 @@ ${pts}
     const xy = [];
     const radius = o.shape === 'loop' ? o.distance / (2 * PI) : o.distance * (o.shape === 'point' ? 0.5 : 0.46);
 
-    /* 先在公里平面生成平滑路径，再整体缩放到目标里程：
-       逐点白噪声会让路径长度失控（折线来回抖动），这里只用低频摆动。 */
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1);
       let x, y;
@@ -305,7 +402,6 @@ ${pts}
     const k = planar > 0 ? o.distance / planar : 1;
     const pts = xy.map(q => [+(lng0 + q[0] * k / kmPerLng).toFixed(6), +(lat0 + q[1] * k / kmPerLat).toFixed(6), 0]);
 
-    /* 海拔：多峰高斯 + 噪声，然后按目标累计爬升缩放 */
     const peaks = [];
     const pc = 2 + (o.seed % 3);
     for (let i = 0; i < pc; i++) peaks.push({
@@ -324,7 +420,6 @@ ${pts}
     const scale = ascent > 0 ? o.gain / ascent : 1;
     pts.forEach((p, i) => { p[2] = +(o.baseEle + raw[i] * scale).toFixed(1); });
 
-    /* 路面分段：komoot 式分层着色依据 */
     const types = ['石阶', '土路', '碎石路', '水泥路', '高山草甸', '木栈道'];
     const cuts = [0, .14 + rnd() * .08, .34 + rnd() * .08, .56 + rnd() * .08, .76 + rnd() * .06, 1];
     const surfaces = [];
@@ -337,28 +432,138 @@ ${pts}
 
   /* 路面类型 → 颜色（komoot 风格分层） */
   WE.SURFACES = {
-    '石阶':     '#8D9AA6',
-    '土路':     '#A9764B',
-    '碎石路':   '#C9A86C',
-    '水泥路':   '#B9C2C7',
-    '高山草甸': '#79A85F',
-    '木栈道':   '#B07B4D',
-    '铺装步道': '#6FA8C9'
+    '石阶':     '#7F8E9B',
+    '土路':     '#A67247',
+    '碎石路':   '#C5A263',
+    '水泥路':   '#ABB5BC',
+    '高山草甸': '#6D9E56',
+    '木栈道':   '#AA7244',
+    '铺装步道': '#5F96BA'
   };
 
-  /* ---------------- SVG 插画工具（无外部图片依赖） ---------------- */
+  /* ---------------- 等高线与轨迹 SVG 工具 ---------------- */
   const art = WE.art = {};
+
+  function contourBg(W, H, bg) {
+    return `<rect width="${W}" height="${H}" fill="${bg || '#EFECE4'}"/>
+    <g fill="none" stroke="#154C3E" stroke-opacity=".07" stroke-width="1">
+      <path d="M-20 ${H * .22} Q${W * .25} ${H * .05} ${W * .52} ${H * .26} T${W + 20} ${H * .18}"/>
+      <path d="M-20 ${H * .44} Q${W * .32} ${H * .24} ${W * .62} ${H * .48} T${W + 20} ${H * .40}"/>
+      <path d="M-20 ${H * .68} Q${W * .36} ${H * .50} ${W * .68} ${H * .72} T${W + 20} ${H * .66}"/>
+      <path d="M-20 ${H * .90} Q${W * .28} ${H * .74} ${W * .58} ${H * .94} T${W + 20} ${H * .86}"/>
+    </g>`;
+  }
+
+  /** 单色轨迹缩略图 SVG（带微淡等高线底纹，支持多段） */
+  art.trackThumb = function (input, w, h, color, bg) {
+    const W = w || 400, H = h || 300;
+    const segs = geo.normalizeSegments(input).map(s => geo.samplePoints(s, 48));
+    if (!segs.length) {
+      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${contourBg(W, H, bg)}</svg>`;
+    }
+    const allPts = geo.flattenSegments(segs);
+    const bounds = geo.bounds(allPts);
+    const c = color || '#1C6F59';
+    const paths = segs.map(seg => {
+      const proj = geo.project(seg, W, H, Math.round(Math.min(W, H) * 0.14), bounds);
+      let d = '';
+      for (let i = 0; i < proj.length; i++) d += (d ? ' L' : 'M') + proj[i][0].toFixed(1) + ' ' + proj[i][1].toFixed(1);
+      return `<path d="${d}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" opacity=".75"/>` +
+             `<path d="${d}" fill="none" stroke="${c}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>`;
+    }).join('');
+    const firstProj = geo.project(segs[0], W, H, Math.round(Math.min(W, H) * 0.14), bounds);
+    const lastProj = geo.project(segs[segs.length - 1], W, H, Math.round(Math.min(W, H) * 0.14), bounds);
+    const s = firstProj[0], e = lastProj[lastProj.length - 1];
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  ${contourBg(W, H, bg)}
+  ${paths}
+  <circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="5.5" fill="#fff" stroke="${c}" stroke-width="2.8"/>
+  <circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="5.5" fill="#D96B27" stroke="#fff" stroke-width="2.2"/>
+</svg>`;
+  };
+
+  /** 极简透明轨迹剪影徽章（叠加在实景摄影缩略图角落） */
+  art.trackSilhouette = function (input, w, h, color) {
+    const W = w || 52, H = h || 52;
+    const segs = geo.normalizeSegments(input).map(s => geo.samplePoints(s, 36));
+    if (!segs.length) return '';
+    const bounds = geo.bounds(geo.flattenSegments(segs));
+    const paths = segs.map(seg => {
+      const proj = geo.project(seg, W, H, 7, bounds);
+      let d = '';
+      for (let i = 0; i < proj.length; i++) d += (d ? ' L' : 'M') + proj[i][0].toFixed(1) + ' ' + proj[i][1].toFixed(1);
+      return `<path d="${d}" fill="none" stroke="${color || '#ffffff'}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">${paths}</svg>`;
+  };
+
+  /** 按路面类型分段的彩色轨迹 SVG（支持多段，无路面分段时回退单色） */
+  art.trackColored = function (input, surfaces, w, h, fallbackColor, bg) {
+    const W = w || 900, H = h || 500;
+    let out = contourBg(W, H, bg || '#EFECE4');
+    const segs = geo.normalizeSegments(input);
+    if (!segs.length) {
+      return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
+    }
+    const allPts = geo.flattenSegments(segs);
+    const bounds = geo.bounds(allPts);
+    const color = fallbackColor || '#1C6F59';
+
+    if (segs.length === 1 && surfaces && surfaces.length) {
+      const pts = segs[0];
+      const proj = geo.project(pts, W, H, 34, bounds);
+      const step = Math.max(1, Math.ceil(pts.length / 1200));
+      const buildPath = (from, to) => {
+        let d = '';
+        for (let i = from; i <= to; i += step) {
+          const q = proj[i]; if (!q) continue;
+          d += (d ? ' L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1);
+        }
+        const last = proj[to];
+        if (last && (to - from) % step) d += ' L' + last[0].toFixed(1) + ' ' + last[1].toFixed(1);
+        return d;
+      };
+      surfaces.forEach(sg => {
+        const from = Math.max(0, Math.min(Number(sg.from) || 0, pts.length - 1));
+        const to = Math.max(from, Math.min(Number(sg.to) || 0, pts.length - 1));
+        const d = buildPath(from, to);
+        if (d) {
+          out += `<path d="${d}" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>`;
+          out += `<path d="${d}" fill="none" stroke="${WE.SURFACES[sg.type] || color}" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+        }
+      });
+      const s = proj[0], e = proj[proj.length - 1];
+      out += `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="7" fill="#fff" stroke="${color}" stroke-width="3.5"/>`;
+      out += `<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="7" fill="#D96B27" stroke="#fff" stroke-width="2.5"/>`;
+    } else {
+      segs.forEach(seg => {
+        const proj = geo.project(seg, W, H, 34, bounds);
+        const step = Math.max(1, Math.ceil(seg.length / 1200));
+        let d = '';
+        for (let i = 0; i < proj.length; i += step) d += (d ? ' L' : 'M') + proj[i][0].toFixed(1) + ' ' + proj[i][1].toFixed(1);
+        if ((proj.length - 1) % step) d += ' L' + proj[proj.length - 1][0].toFixed(1) + ' ' + proj[proj.length - 1][1].toFixed(1);
+        out += `<path d="${d}" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".72"/>`;
+        out += `<path d="${d}" fill="none" stroke="${color}" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+      });
+      const firstProj = geo.project(segs[0], W, H, 34, bounds);
+      const lastProj = geo.project(segs[segs.length - 1], W, H, 34, bounds);
+      const s = firstProj[0], e = lastProj[lastProj.length - 1];
+      out += `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="7" fill="#fff" stroke="${color}" stroke-width="3.5"/>`;
+      out += `<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="7" fill="#D96B27" stroke="#fff" stroke-width="2.5"/>`;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
+  };
+
+  /** 兼容旧调用的风景插画占位 */
   const palettes = [
-    { sky: ['#8FC7D9', '#F2E4C9'], far: '#9FB8AE', mid: '#6D9785', near: '#3F6D5B', sun: '#FFF1C9' },
-    { sky: ['#F6B98A', '#FFE8C9'], far: '#B39A9A', mid: '#8E777E', near: '#4F4F63', sun: '#FFF3D6' },
-    { sky: ['#A9C5E8', '#E8F1F5'], far: '#AFC4C8', mid: '#77989C', near: '#41686A', sun: '#FFFFFF' },
-    { sky: ['#C7E0C2', '#FBF3D8'], far: '#A6C3A2', mid: '#6E9A76', near: '#3D6B51', sun: '#FFF6D8' },
-    { sky: ['#B7B6D8', '#F2DCE3'], far: '#AAA6C4', mid: '#79759C', near: '#444167', sun: '#FFF0E4' }
+    { sky: ['#9CC4D1', '#EFE4CE'], far: '#9FB6AC', mid: '#688F7F', near: '#355E4E', sun: '#FFF3D4' },
+    { sky: ['#E9B58C', '#F9E6CD'], far: '#AE9896', mid: '#867177', near: '#48495B', sun: '#FFF4DC' },
+    { sky: ['#A9C1DE', '#E7EFEF'], far: '#A8BCBF', mid: '#709094', near: '#3A5E60', sun: '#FFFFFF' },
+    { sky: ['#C1D8BE', '#F7EFD6'], far: '#A0BCA0', mid: '#689171', near: '#355E48', sun: '#FFF7DC' }
   ];
-  /** 生成山地风景 SVG（用作封面/照片/缩略图） */
   art.scene = function (seed, w, h, label) {
     const rnd = mulberry32(seed * 7919 + 3);
-    const p = palettes[seed % palettes.length];
+    const p = palettes[Math.abs(seed) % palettes.length];
     const W = w || 400, H = h || 300;
     const ridge = (baseY, amp, step, color, op) => {
       let d = `M0 ${H} L0 ${baseY}`;
@@ -378,66 +583,6 @@ ${pts}
 </svg>`;
   };
 
-  /** 单色轨迹缩略图 SVG */
-  art.trackThumb = function (points, w, h, color, bg) {
-    const W = w || 400, H = h || 300;
-    const sampled = geo.samplePoints(points, 48);
-    if (!sampled || sampled.length < 2) {
-      return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"><rect width="${W}" height="${H}" fill="${bg || '#e9f1ea'}"/></svg>`;
-    }
-    const proj = geo.project(sampled, W, H, 22);
-    const step = Math.max(1, Math.ceil(proj.length / 1200));
-    let d = '';
-    for (let i = 0; i < proj.length; i += step) d += (d ? ' L' : 'M') + proj[i][0].toFixed(1) + ' ' + proj[i][1].toFixed(1);
-    if ((proj.length - 1) % step) d += ' L' + proj[proj.length - 1][0].toFixed(1) + ' ' + proj[proj.length - 1][1].toFixed(1);
-    const s = proj[0], e = proj[proj.length - 1];
-    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-  <rect width="${W}" height="${H}" fill="${bg || '#e9f1ea'}"/>
-  <path d="${d}" fill="none" stroke="${color || '#2e9e7b'}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".92"/>
-  <circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="6" fill="#fff" stroke="${color || '#2e9e7b'}" stroke-width="3"/>
-  <circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="6" fill="${color || '#2e9e7b'}" stroke="#fff" stroke-width="2.5"/>
-</svg>`;
-  };
-
-  /**
-   * 按路面类型分段的彩色轨迹 SVG（工作台图例对应）。
-   * 导入的 GPX 没有路面分段信息：此时回退为单色完整轨迹，
-   * 否则只会绘制背景矩形，弹窗里看起来就是一片空白。
-   */
-  art.trackColored = function (points, surfaces, w, h, fallbackColor) {
-    const W = w || 900, H = h || 500;
-    let out = `<rect width="${W}" height="${H}" fill="#e9f1ea"/>`;
-    if (!points || !points.length) {
-      return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
-    }
-    const proj = geo.project(points, W, H, 30);
-    const color = fallbackColor || '#2e9e7b';
-    const step = Math.max(1, Math.ceil(points.length / 1200)); // 长轨迹抽稀，避免生成超大 path
-    const buildPath = (from, to) => {
-      let d = '';
-      for (let i = from; i <= to; i += step) {
-        const q = proj[i]; if (!q) continue;
-        d += (d ? ' L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1);
-      }
-      const last = proj[to];
-      if (last && (to - from) % step) d += ' L' + last[0].toFixed(1) + ' ' + last[1].toFixed(1);
-      return d;
-    };
-    const segments = [];
-    (surfaces || []).forEach(sg => {
-      const from = Math.max(0, Math.min(Number(sg.from) || 0, points.length - 1));
-      const to = Math.max(from, Math.min(Number(sg.to) || 0, points.length - 1));
-      const d = buildPath(from, to);
-      if (d) segments.push(`<path d="${d}" fill="none" stroke="${WE.SURFACES[sg.type] || color}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`);
-    });
-    out += segments.length ? segments.join('')
-      : `<path d="${buildPath(0, points.length - 1)}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
-    const s = proj[0], e = proj[proj.length - 1];
-    out += `<circle cx="${s[0].toFixed(1)}" cy="${s[1].toFixed(1)}" r="7" fill="#fff" stroke="${color}" stroke-width="3.5"/>`;
-    out += `<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="7" fill="#ed8b3c" stroke="#fff" stroke-width="2.5"/>`;
-    return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">${out}</svg>`;
-  };
-
   /* ---------------- 图标 ---------------- */
   const icons = {
     pin: '<path d="M12 21s-7-5.7-7-11a7 7 0 1114 0c0 5.3-7 11-7 11z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
@@ -450,6 +595,7 @@ ${pts}
     upload: '<path d="M12 17V5m0 0L8 9m4-4l4 4M4 19h16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
     navigate: '<path d="M3 11l18-8-8 18-2-8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>',
     heart: '<path d="M12 20s-7-4.6-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.4-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    heartFill: '<path d="M12 20s-7-4.6-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.4-7 10-7 10z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
     share: '<circle cx="18" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="19" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.7 10.6l6.6-4M8.7 13.4l6.6 4" stroke="currentColor" stroke-width="1.7"/>',
     layers: '<path d="M12 3l9 5-9 5-9-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3 13l9 5 9-5M3 17l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
     plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
@@ -459,34 +605,135 @@ ${pts}
     camera: '<rect x="3" y="7" width="18" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7l1.5-2h5L16 7" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     info: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5m0-8v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     crosshair: '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
-    flag: '<path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    flag: '<path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    mountain: '<path d="M3 19l6.5-11 4.5 7 3-4.5L21 19H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    sliders: '<path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="6" r="2.2" fill="#fff" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="12" r="2.2" fill="#fff" stroke="currentColor" stroke-width="1.8"/><circle cx="11" cy="18" r="2.2" fill="#fff" stroke="currentColor" stroke-width="1.8"/>',
+    edit: '<path d="M14.5 5.5l4 4L8 20H4v-4L14.5 5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    search: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+    map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="1.6"/>',
+    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    image: '<rect x="3" y="5" width="18" height="14" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="10" r="1.5" fill="currentColor"/><path d="M4 17l5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
   };
   WE.icon = function (name, size) {
     return `<svg viewBox="0 0 24 24" width="${size || 18}" height="${size || 18}" aria-hidden="true">${icons[name] || ''}</svg>`;
   };
 
-  /* ---------------- 通用 UI：toast / modal ---------------- */
+  /* ---------------- 通用 UI：toast / modal / lightbox ---------------- */
   let toastTimer;
   WE.toast = function (msg) {
     const stack = util.$('#toastStack');
     if (!stack) return;
-    stack.innerHTML = `<div class="toast">${WE.icon('check', 16)}<span>${util.esc(msg)}</span></div>`;
+    stack.innerHTML = `<div class="toast">${WE.icon('check', 15)}<span>${util.esc(msg)}</span></div>`;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { stack.innerHTML = ''; }, 2600);
   };
+
+  let activeModalCleanup = null;
   WE.modal = function (opts) {
     const root = util.$('#modalRoot');
+    if (!root) return () => {};
+    if (activeModalCleanup) { activeModalCleanup(); activeModalCleanup = null; }
+    const prevFocus = document.activeElement;
     root.hidden = false;
-    root.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
-      <div class="modal-head"><h3 class="h3">${util.esc(opts.title || '')}</h3><button class="icon-btn" data-close>${WE.icon('close', 18)}</button></div>
+    root.className = 'modal-root' + (opts.variant ? ' modal-root-' + opts.variant : '');
+    const sizeClass = opts.size ? ' modal-' + opts.size : '';
+    root.innerHTML = `<div class="modal${sizeClass}" role="dialog" aria-modal="true" aria-label="${util.esc(opts.title || '对话框')}">
+      ${opts.hideHeader ? '' : `<div class="modal-head"><h3 class="h3">${util.esc(opts.title || '')}</h3><button class="icon-btn" type="button" data-close aria-label="关闭">${WE.icon('close', 18)}</button></div>`}
       <div class="modal-body">${opts.body || ''}</div>
-      <div class="modal-foot">${opts.foot || `<button class="btn btn-ghost" data-close>关闭</button>`}</div>
+      ${opts.foot === null ? '' : `<div class="modal-foot">${opts.foot || `<button class="btn btn-ghost" type="button" data-close>关闭</button>`}</div>`}
     </div>`;
-    const close = () => { root.hidden = true; root.innerHTML = ''; };
+
+    let closed = false;
+    const onBackdrop = e => { if (e.target === root) close(); };
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      root.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+      root.hidden = true;
+      root.innerHTML = '';
+      root.className = 'modal-root';
+      activeModalCleanup = null;
+      if (opts.onClose) opts.onClose();
+      if (prevFocus && typeof prevFocus.focus === 'function' && prevFocus.isConnected) {
+        try { prevFocus.focus(); } catch (e) {}
+      }
+    };
+    activeModalCleanup = close;
+    document.body.style.overflow = 'hidden';
     util.$$('[data-close]', root).forEach(b => b.addEventListener('click', close));
-    root.addEventListener('click', e => { if (e.target === root) close(); });
+    root.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
     if (opts.onMount) opts.onMount(root, close);
+    const focusable = root.querySelector('input:not([type="hidden"]), button, a[href], select, textarea');
+    if (focusable && !opts.skipAutoFocus) focusable.focus();
     return close;
+  };
+
+  /** 全屏实景图灯箱（支持键盘左右切图、完整版权署名） */
+  WE.lightbox = function (photos, startIndex) {
+    const valid = (photos || []).filter(p => p && p.variants && p.variants.length);
+    if (!valid.length) return;
+    let idx = util.clamp(Number(startIndex) || 0, 0, valid.length - 1);
+    const renderBody = () => {
+      const photo = valid[idx];
+      const largest = photo.variants.reduce((best, v) => (!best || v.width > best.width ? v : best), null);
+      const src = util.safeUrl(largest.url);
+      const sourceUrl = util.safeUrl(photo.sourceUrl);
+      const licenseUrl = util.safeUrl(photo.licenseUrl);
+      const creditParts = [`摄影 ${util.esc(photo.author || '作者见原图页')}`];
+      if (sourceUrl) creditParts.push(`<a href="${util.esc(sourceUrl)}" target="_blank" rel="noopener noreferrer">原图与来源</a>`);
+      if (licenseUrl) creditParts.push(`<a href="${util.esc(licenseUrl)}" target="_blank" rel="noopener noreferrer">${util.esc(photo.licenseName || '许可')}</a>`);
+      if (photo.changes) creditParts.push(util.esc(photo.changes));
+      return `<div class="lightbox-stage">
+        <button class="lightbox-close" type="button" data-close aria-label="关闭大图">${WE.icon('close', 20)}</button>
+        ${valid.length > 1 ? `<button class="lightbox-nav prev" type="button" data-lb-step="-1" aria-label="上一张">${WE.icon('chevron', 22)}</button>
+          <button class="lightbox-nav next" type="button" data-lb-step="1" aria-label="下一张">${WE.icon('chevron', 22)}</button>` : ''}
+        <div class="lightbox-img-wrap">
+          <img src="${util.esc(src)}" alt="${util.esc(photo.alt || photo.place || '')}" />
+        </div>
+        <div class="lightbox-meta">
+          <div class="lightbox-meta-main">
+            <strong>${util.esc(photo.caption || photo.place || '')}</strong>
+            <span>${creditParts.join(' · ')}</span>
+          </div>
+          ${valid.length > 1 ? `<span class="lightbox-counter mono-num">${idx + 1} / ${valid.length}</span>` : ''}
+        </div>
+      </div>`;
+    };
+    let onNavKey = null;
+    WE.modal({
+      title: '照片查看器',
+      variant: 'lightbox',
+      size: 'lightbox',
+      hideHeader: true,
+      foot: null,
+      body: renderBody(),
+      onMount(root, close) {
+        const update = () => {
+          const body = util.$('.modal-body', root);
+          if (!body) return;
+          body.innerHTML = renderBody();
+          util.$$('[data-close]', body).forEach(b => b.addEventListener('click', close));
+          util.$$('[data-lb-step]', body).forEach(b => b.addEventListener('click', () => {
+            idx = (idx + Number(b.dataset.lbStep) + valid.length) % valid.length;
+            update();
+          }));
+        };
+        update();
+        onNavKey = e => {
+          if (valid.length <= 1) return;
+          if (e.key === 'ArrowLeft') { idx = (idx - 1 + valid.length) % valid.length; update(); }
+          else if (e.key === 'ArrowRight') { idx = (idx + 1) % valid.length; update(); }
+        };
+        document.addEventListener('keydown', onNavKey);
+      },
+      onClose() {
+        if (onNavKey) document.removeEventListener('keydown', onNavKey);
+      }
+    });
   };
 
   /* ---------------- 本地存储 ---------------- */
@@ -530,6 +777,13 @@ ${pts}
     },
     write(list) { return storageWrite(this.key, JSON.stringify(list)); },
     add(track) { const l = this.read(); l.unshift(track); return this.write(l); },
+    update(id, patch) {
+      const l = this.read();
+      const idx = l.findIndex(t => t.id === id);
+      if (idx < 0) return false;
+      l[idx] = Object.assign({}, l[idx], patch);
+      return this.write(l);
+    },
     remove(id) { return this.write(this.read().filter(t => t.id !== id)); }
   };
 
