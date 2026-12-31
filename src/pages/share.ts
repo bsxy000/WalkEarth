@@ -128,13 +128,16 @@ function browseStories(params: Record<string, string>, isDestroyed: () => boolea
       if (!groups.has(dest)) groups.set(dest, []);
       groups.get(dest)!.push(route);
     }
-    const destRegionKey = (dest: string) => {
+    const destSortKey = (dest: string) => {
       const parts = dest.split('·').map(s => s.trim());
-      return parts[1] || parts[0] || dest;
+      return { isCn: parts[0] === '中国' ? 0 : 1, region: parts[1] || parts[0] || dest };
     };
-    const destinations = Array.from(groups.keys()).sort((a, b) =>
-      compareRegions(destRegionKey(a), destRegionKey(b)) || a.localeCompare(b, 'zh-CN')
-    );
+    const destinations = Array.from(groups.keys()).sort((a, b) => {
+      const ka = destSortKey(a), kb = destSortKey(b);
+      if (ka.isCn !== kb.isCn) return ka.isCn - kb.isCn;
+      if (ka.isCn === 0) return compareRegions(ka.region, kb.region) || a.localeCompare(b, 'zh-CN');
+      return a.localeCompare(b, 'zh-CN');
+    });
     const selected = destinations.includes(params.destination) ? params.destination : destinations[0];
     const selectedRoutes = (groups.get(selected) || []).sort((a, b) =>
       Number(curatedStories.has(b.id)) - Number(curatedStories.has(a.id)) || a.name.localeCompare(b.name, 'zh-CN')

@@ -1,8 +1,12 @@
 /* ============================================================
-   map.ts — 腾讯地图 GL JS 封装（零阻塞热升级 + 可缩放/拖拽测绘等高线地图）
+   map.ts — 双引擎自适应地图（国内腾讯地图 GL + 全球 Leaflet 地形/等高线底图 + 离线 SVG）
+   国内路线自动使用腾讯地图（GCJ-02），海外路线自动无缝切入全球 WGS-84 地形底图，
+   并支持任意路线一键切换「等高线地形图 (OpenTopoMap)」。
    ============================================================ */
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { geo, SURFACES, util } from './core';
-import type { BBox, MapController, MapOptions, MapTrackInput, TrackPoint, TrackSegment } from './types';
+import type { BasemapMode, BBox, MapController, MapOptions, MapTrackInput, TrackPoint, TrackSegment } from './types';
 
 declare global {
   interface Window {
@@ -783,61 +787,474 @@ class SvgController implements MapController {
   }
 }
 
-/* ---------------- 零阻塞自适应代理控制器 ---------------- */
+/* ---------------- Leaflet 全球地形 / OpenTopoMap 等高线地图控制器（纯 WGS-84） ---------------- */
+const GLOBAL_TILES: Record<'topo' | 'contour' | 'osm', { url: string; attr: string; maxZoom: number; label: string }> = {
+  topo: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+    attr: 'Tiles &copy; Esri &mdash; World Topo Map',
+    maxZoom: 18,
+    label: '全球地形图',
+  },
+  contour: {
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attr: '&copy; OpenStreetMap contributors, SRTM | &copy; OpenTopoMap (CC-BY-SA)',
+    maxZoom: 17,
+    label: '等高线地形图',
+  },
+  osm: {
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attr: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+    label: 'OSM 标准图',
+  },
+};
+
+function isOutsideChinaPoint(pt: TrackPoint): boolean {
+  const [lng, lat] = pt;
+  if (lng < 73.0 || lng > 135.1 || lat < 18.0 || lat > 53.6) return true;
+  // Japan Kansai/Shikoku/Kyushu falls west of 135.1E below 37N, and Nepal lies south of Tibet border
+  if (lat < 36.5 && lng > 128.0) return true;
+  if (lat < 28.6 && lng < 88.3) return true;
+  return false;
+}
+
+function tracksNeedGlobalMap(tracks: MapTrackInput[] | null, focusPts: TrackPoint[] | null): boolean {
+  if (tracks && tracks.some(tr => tr.countryCode && tr.countryCode !== 'CN')) {
+    return true;
+  }
+  if (focusPts && focusPts.length) {
+    return focusPts.some(isOutsideChinaPoint);
+  }
+  if (!tracks || !tracks.length) return false;
+  for (const tr of tracks) {
+    const segs = trackSegments(tr);
+    for (const seg of segs) {
+      if (seg.length && (isOutsideChinaPoint(seg[0]) || isOutsideChinaPoint(seg[seg.length - 1]))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+class LeafletGlobalController implements MapController {
+  private el: HTMLElement;
+  private opts: MapOptions;
+  private host: HTMLDivElement;
+  private map: L.Map;
+  private tileLayer: L.TileLayer;
+  private tileStyle: 'topo' | 'contour' | 'osm';
+  private trackGroup: L.LayerGroup;
+  private hoverGroup: L.LayerGroup;
+  private hlMarker: L.CircleMarker | null = null;
+  private allPts: TrackPoint[] = [];
+  private zoomControls: HTMLDivElement | null = null;
+  private ro: ResizeObserver | null = null;
+  private viewTimer: ReturnType<typeof setTimeout> | null = null;
+  private suppressViewEventUntil = 0;
+
+  constructor(el: HTMLElement, opts: MapOptions, style: 'topo' | 'contour' | 'osm' = 'topo') {
+    this.el = el;
+    this.opts = opts;
+    this.tileStyle = style;
+    this.el.innerHTML = '';
+
+    this.host = document.createElement('div');
+    this.host.className = 'leaflet-map-host';
+    this.host.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:0;';
+    this.el.appendChild(this.host);
+
+    const center = opts.center || [108.5, 33.5];
+    this.map = L.map(this.host, {
+      center: [center[1], center[0]],
+      zoom: opts.zoom || 4,
+      zoomControl: false,
+      attributionControl: true,
+      worldCopyJump: true,
+    });
+    this.map.attributionControl.setPrefix(false);
+
+    const cfg = GLOBAL_TILES[style];
+    this.tileLayer = L.tileLayer(cfg.url, { attribution: cfg.attr, maxZoom: cfg.maxZoom }).addTo(this.map);
+    this.trackGroup = L.layerGroup().addTo(this.map);
+    this.hoverGroup = L.layerGroup().addTo(this.map);
+
+    this.mountZoomControls();
+
+    if (typeof opts.onViewChange === 'function') {
+      this.map.on('moveend', () => {
+        if (Date.now() < this.suppressViewEventUntil) return;
+        if (this.viewTimer) clearTimeout(this.viewTimer);
+        this.viewTimer = setTimeout(() => {
+          const b = this.getViewBoundsWgs();
+          if (b && this.opts.onViewChange) this.opts.onViewChange(b);
+        }, 160);
+      });
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.ro = new ResizeObserver(() => { try { this.map.invalidateSize(); } catch { /* ignore */ } });
+      this.ro.observe(this.el);
+    }
+  }
+
+  setTileStyle(style: 'topo' | 'contour' | 'osm'): void {
+    if (this.tileStyle === style) return;
+    this.tileStyle = style;
+    const cfg = GLOBAL_TILES[style];
+    this.map.removeLayer(this.tileLayer);
+    this.tileLayer = L.tileLayer(cfg.url, { attribution: cfg.attr, maxZoom: cfg.maxZoom }).addTo(this.map);
+    this.tileLayer.bringToBack();
+  }
+
+  getTileStyleLabel(): string {
+    return GLOBAL_TILES[this.tileStyle].label;
+  }
+
+  private mountZoomControls(): void {
+    const ctrl = document.createElement('div');
+    ctrl.className = 'map-zoom-controls';
+    ctrl.innerHTML = `<button type="button" data-zoom="1" aria-label="放大地图" title="放大地图">+</button>
+      <button type="button" data-zoom="-1" aria-label="缩小地图" title="缩小地图">−</button>`;
+    ctrl.addEventListener('pointerdown', e => e.stopPropagation());
+    ctrl.addEventListener('mousedown', e => e.stopPropagation());
+    ctrl.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
+    util.$$<HTMLButtonElement>('button[data-zoom]', ctrl).forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        this.zoomBy(Number(btn.dataset.zoom));
+      });
+    });
+    this.el.appendChild(ctrl);
+    this.zoomControls = ctrl;
+  }
+
+  zoomBy(delta: number): void {
+    if (delta > 0) this.map.zoomIn(1, { animate: true });
+    else this.map.zoomOut(1, { animate: true });
+  }
+
+  clear(): void {
+    this.trackGroup.clearLayers();
+    this.hoverGroup.clearLayers();
+    this.clearHighlight();
+    this.allPts = [];
+  }
+
+  setTracks(tracks: MapTrackInput[]): void {
+    this.clear();
+    const clickCb = this.opts.onTrackClick;
+
+    for (const tr of tracks) {
+      const segs = trackSegments(tr);
+      if (!segs.length) continue;
+      const flat = geo.flattenSegments(segs);
+      this.allPts.push(...flat);
+      const op = tr.opacity ?? 0.94;
+      const weight = Math.max(2, Math.round(tr.width || 5));
+
+      const addLine = (latlngs: L.LatLngExpression[], color: string) => {
+        // White crisp halo underneath for outdoor topo legibility
+        const halo = L.polyline(latlngs, {
+          color: '#ffffff',
+          weight: weight + 3,
+          opacity: op * 0.85,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(this.trackGroup);
+        const line = L.polyline(latlngs, {
+          color,
+          weight,
+          opacity: op,
+          lineCap: 'round',
+          lineJoin: 'round',
+        }).addTo(this.trackGroup);
+        if (clickCb && tr.id) {
+          const hit = () => clickCb(tr.id!);
+          halo.on('click', hit);
+          line.on('click', hit);
+        }
+      };
+
+      if (tr.surfaces && tr.surfaces.length && segs.length === 1) {
+        const pts = segs[0];
+        for (const s of tr.surfaces) {
+          const sub = pts.slice(s.from, s.to + 1);
+          if (sub.length < 2) continue;
+          addLine(sub.map(p => [p[1], p[0]] as [number, number]), SURFACES[s.type] || tr.color || '#1a6953');
+        }
+      } else {
+        for (const seg of segs) {
+          addLine(seg.map(p => [p[1], p[0]] as [number, number]), tr.color || '#1a6953');
+        }
+      }
+
+      if (tr.showEndpoints !== false) {
+        const startPt = segs[0][0];
+        const endPt = segs[segs.length - 1][segs[segs.length - 1].length - 1];
+        const startIcon = L.icon({
+          iconUrl: pinIcon('#1a6953'),
+          iconSize: [24, 30],
+          iconAnchor: [12, 30],
+        });
+        const mStart = L.marker([startPt[1], startPt[0]], { icon: startIcon, title: tr.label || '' }).addTo(this.trackGroup);
+        if (tr.label) {
+          mStart.bindTooltip(tr.label, { direction: 'top', offset: [0, -26], className: 'we-leaflet-tip' });
+        }
+        if (clickCb && tr.id) mStart.on('click', () => clickCb(tr.id!));
+
+        const span = geo.haversine(startPt, endPt);
+        if (span > 180) {
+          const endIcon = L.icon({
+            iconUrl: dotIcon('#d96b27'),
+            iconSize: [18, 18],
+            iconAnchor: [9, 9],
+          });
+          L.marker([endPt[1], endPt[0]], { icon: endIcon }).addTo(this.trackGroup);
+        }
+      }
+    }
+  }
+
+  setHoverTrack(tr: MapTrackInput | null): void {
+    this.hoverGroup.clearLayers();
+    if (!tr) return;
+    const segs = trackSegments(tr);
+    for (const seg of segs) {
+      const latlngs = seg.map(p => [p[1], p[0]] as [number, number]);
+      L.polyline(latlngs, { color: '#ffffff', weight: 11, opacity: 0.9, interactive: false }).addTo(this.hoverGroup);
+      L.polyline(latlngs, { color: tr.color || '#0c3127', weight: 7, opacity: 1, interactive: false }).addTo(this.hoverGroup);
+    }
+  }
+
+  focus(input: TrackSegment[] | TrackPoint[]): void {
+    const pts = geo.flattenSegments(input);
+    if (!pts.length) return;
+    const bounds = L.latLngBounds(pts.map(p => [p[1], p[0]] as [number, number]));
+    this.suppressViewEventUntil = Date.now() + 550;
+    this.map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15, animate: false });
+  }
+
+  focusAll(): void {
+    if (this.allPts.length) this.focus(this.allPts);
+  }
+
+  highlight(points: TrackPoint[], index: number): void {
+    const pt = points[index];
+    if (!pt) return;
+    this.clearHighlight();
+    this.hlMarker = L.circleMarker([pt[1], pt[0]], {
+      radius: 7,
+      fillColor: '#d96b27',
+      color: '#ffffff',
+      weight: 2.5,
+      fillOpacity: 1,
+    }).addTo(this.map);
+  }
+
+  clearHighlight(): void {
+    if (this.hlMarker) {
+      this.map.removeLayer(this.hlMarker);
+      this.hlMarker = null;
+    }
+  }
+
+  getViewBoundsWgs(): BBox | null {
+    const b = this.map.getBounds();
+    return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  }
+
+  isRealMap(): boolean { return true; }
+
+  destroy(): void {
+    if (this.viewTimer) clearTimeout(this.viewTimer);
+    if (this.ro) this.ro.disconnect();
+    this.clear();
+    this.map.remove();
+    if (this.zoomControls && this.zoomControls.parentNode) this.zoomControls.parentNode.removeChild(this.zoomControls);
+    if (this.host.parentNode) this.host.parentNode.removeChild(this.host);
+  }
+}
+
+/* ---------------- 零阻塞双引擎自适应代理控制器（国内腾讯 / 海外&等高线 Leaflet / 离线 SVG） ---------------- */
 class AdaptiveMap implements MapController {
   private el: HTMLElement;
   private opts: MapOptions;
   private impl: MapController;
+  private implKind: 'tmap' | 'leaflet' | 'svg' = 'svg';
+  private basemapMode: BasemapMode = 'auto';
   private destroyed = false;
   private lastTracks: MapTrackInput[] | null = null;
   private lastHover: MapTrackInput | null = null;
   private lastFocus: TrackSegment[] | TrackPoint[] | null = null;
   private lastFocusAll = false;
   private lastHl: [TrackPoint[], number] | null = null;
+  private basemapBtn: HTMLButtonElement | null = null;
 
   constructor(el: HTMLElement, opts: MapOptions, readyPromise: Promise<boolean>) {
     this.el = el;
     this.opts = opts;
+
     if (hasSDK) {
       try {
         this.impl = new TMapController(el, opts);
+        this.implKind = 'tmap';
+        this.mountBasemapSwitcher();
         return;
-      } catch (e) { console.warn('[WalkEarth] 底图初始化失败，切换为等高线交互地图', e); }
+      } catch (e) { console.warn('[WalkEarth] 腾讯底图初始化失败，切换为全球地形图', e); }
     }
+
+    // Without Tencent SDK yet: mount SVG immediately for 0ms startup, upgrade once SDK settles
     const svgImpl = new SvgController(el, opts);
     this.impl = svgImpl;
+    this.implKind = 'svg';
+    this.mountBasemapSwitcher();
+
     if (!sdkSettled) {
       readyPromise.then(ok => {
         if (this.destroyed) return;
-        if (!ok) { svgImpl.setStatus('等高线交互图 · 滚轮缩放 / 拖拽'); return; }
-        try {
-          svgImpl.destroy();
-          this.impl = new TMapController(this.el, this.opts);
-          if (this.lastTracks) this.impl.setTracks(this.lastTracks);
-          if (this.lastHover) this.impl.setHoverTrack(this.lastHover);
-          if (this.lastFocus) this.impl.focus(this.lastFocus);
-          else if (this.lastFocusAll) this.impl.focusAll();
-          if (this.lastHl) this.impl.highlight(this.lastHl[0], this.lastHl[1]);
-        } catch (e) {
-          console.warn('[WalkEarth] 热升级底图失败，保持等高线交互模式', e);
-          this.impl = new SvgController(this.el, this.opts);
-          if (this.lastTracks) this.impl.setTracks(this.lastTracks);
+        if (!ok) {
+          // No Tencent key available -> upgrade seamlessly to Leaflet global topo map!
+          this.switchEngine('leaflet', this.basemapMode === 'contour' ? 'contour' : 'topo');
+          return;
         }
+        this.reconcileEngine();
       });
+    } else if (!hasSDK) {
+      this.switchEngine('leaflet', this.basemapMode === 'contour' ? 'contour' : 'topo');
     }
   }
 
+  private mountBasemapSwitcher(): void {
+    if (this.basemapBtn && this.basemapBtn.parentNode) {
+      this.basemapBtn.parentNode.removeChild(this.basemapBtn);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'map-basemap-switch';
+    btn.title = '切换底图（自动腾讯/全球地形 ↔ OpenTopoMap 等高线地形图）';
+    btn.addEventListener('pointerdown', e => e.stopPropagation());
+    btn.addEventListener('mousedown', e => e.stopPropagation());
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const cycle: BasemapMode[] = hasSDK ? ['auto', 'topo', 'contour'] : ['topo', 'contour'];
+      const idx = cycle.indexOf(this.basemapMode);
+      const next = cycle[(idx + 1) % cycle.length];
+      this.setBasemap(next);
+    });
+    this.el.appendChild(btn);
+    this.basemapBtn = btn;
+    this.syncBasemapBtn();
+  }
+
+  private syncBasemapBtn(): void {
+    if (!this.basemapBtn) return;
+    const label = this.getActiveEngineName();
+    this.basemapBtn.innerHTML = `<span class="bm-dot"></span><span>${util.esc(label)}</span>`;
+    this.basemapBtn.classList.toggle('is-global', this.implKind === 'leaflet');
+  }
+
+  private replayState(): void {
+    if (this.lastTracks) this.impl.setTracks(this.lastTracks);
+    if (this.lastHover) this.impl.setHoverTrack(this.lastHover);
+    if (this.lastFocus) this.impl.focus(this.lastFocus);
+    else if (this.lastFocusAll) this.impl.focusAll();
+    if (this.lastHl) this.impl.highlight(this.lastHl[0], this.lastHl[1]);
+  }
+
+  private switchEngine(target: 'tmap' | 'leaflet', leafletStyle: 'topo' | 'contour' = 'topo'): void {
+    if (this.destroyed) return;
+    if (this.implKind === target) {
+      if (target === 'leaflet' && this.impl instanceof LeafletGlobalController) {
+        this.impl.setTileStyle(leafletStyle);
+        this.syncBasemapBtn();
+      }
+      return;
+    }
+    try {
+      this.impl.destroy();
+      if (target === 'tmap' && hasSDK) {
+        this.impl = new TMapController(this.el, this.opts);
+        this.implKind = 'tmap';
+      } else {
+        this.impl = new LeafletGlobalController(this.el, this.opts, leafletStyle);
+        this.implKind = 'leaflet';
+      }
+      this.mountBasemapSwitcher();
+      this.replayState();
+    } catch (e) {
+      console.warn('[WalkEarth] 切换底图失败，降级等高线示意图', e);
+      this.impl = new SvgController(this.el, this.opts);
+      this.implKind = 'svg';
+      this.mountBasemapSwitcher();
+      this.replayState();
+    }
+  }
+
+  private reconcileEngine(): void {
+    const focusPts = this.lastFocus ? geo.flattenSegments(this.lastFocus) : null;
+    if (this.basemapMode === 'topo') {
+      this.switchEngine('leaflet', 'topo');
+      return;
+    }
+    if (this.basemapMode === 'contour') {
+      this.switchEngine('leaflet', 'contour');
+      return;
+    }
+    if (this.basemapMode === 'tencent' && hasSDK) {
+      this.switchEngine('tmap');
+      return;
+    }
+    // Auto mode: overseas tracks -> Leaflet Global Topo; domestic China -> Tencent Maps GL (if SDK available)
+    const needGlobal = !hasSDK || tracksNeedGlobalMap(this.lastTracks, focusPts);
+    if (needGlobal) {
+      this.switchEngine('leaflet', 'topo');
+    } else if (hasSDK) {
+      this.switchEngine('tmap');
+    }
+  }
+
+  setBasemap(mode: BasemapMode): void {
+    this.basemapMode = mode;
+    this.reconcileEngine();
+    this.syncBasemapBtn();
+  }
+
+  getBasemapMode(): BasemapMode { return this.basemapMode; }
+
+  getActiveEngineName(): string {
+    if (this.implKind === 'tmap') return '腾讯地图 · 切地形';
+    if (this.implKind === 'leaflet' && this.impl instanceof LeafletGlobalController) {
+      return this.basemapMode === 'contour' ? '等高线图 · 切底图' : '全球地形 · 切等高线';
+    }
+    return '等高线示意图';
+  }
+
   clear(): void { this.lastTracks = null; this.lastHover = null; this.lastFocus = null; this.lastHl = null; this.impl.clear(); }
-  setTracks(tracks: MapTrackInput[]): void { this.lastTracks = tracks; this.lastHover = null; this.impl.setTracks(tracks); }
+  setTracks(tracks: MapTrackInput[]): void {
+    this.lastTracks = tracks;
+    this.lastHover = null;
+    if (this.basemapMode === 'auto' && sdkSettled) this.reconcileEngine();
+    this.impl.setTracks(tracks);
+  }
   setHoverTrack(tr: MapTrackInput | null): void { this.lastHover = tr; this.impl.setHoverTrack(tr); }
-  focus(pts: TrackSegment[] | TrackPoint[]): void { this.lastFocus = pts; this.lastFocusAll = false; this.impl.focus(pts); }
+  focus(pts: TrackSegment[] | TrackPoint[]): void {
+    this.lastFocus = pts;
+    this.lastFocusAll = false;
+    if (this.basemapMode === 'auto' && sdkSettled) this.reconcileEngine();
+    this.impl.focus(pts);
+  }
   focusAll(): void { this.lastFocus = null; this.lastFocusAll = true; this.impl.focusAll(); }
   zoomBy(delta: number): void { this.impl.zoomBy(delta); }
   highlight(pts: TrackPoint[], idx: number): void { this.lastHl = [pts, idx]; this.impl.highlight(pts, idx); }
   clearHighlight(): void { this.lastHl = null; this.impl.clearHighlight(); }
   getViewBoundsWgs(): BBox | null { return this.impl.getViewBoundsWgs(); }
   isRealMap(): boolean { return this.impl.isRealMap(); }
-  destroy(): void { this.destroyed = true; this.impl.destroy(); }
+  destroy(): void {
+    this.destroyed = true;
+    if (this.basemapBtn && this.basemapBtn.parentNode) this.basemapBtn.parentNode.removeChild(this.basemapBtn);
+    this.impl.destroy();
+  }
 }
 
 const readyPromise = loadTencentSDK();

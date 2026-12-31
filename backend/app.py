@@ -280,7 +280,7 @@ def list_routes(
     include_preview: bool = Query(True),
     cursor: str = Query("", max_length=100),
     offset: int = Query(0, ge=0, le=5000),
-    limit: int = Query(60, ge=1, le=250),
+    limit: int = Query(60, ge=1, le=500),
     conn=Depends(connection),
 ):
     where = ["r.published"]

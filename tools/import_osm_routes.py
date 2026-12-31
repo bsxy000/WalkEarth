@@ -27,8 +27,10 @@ if str(ROOT) not in sys.path:
 from backend.config import DATA, DATABASE_URL, put_object
 from backend.import_catalog import migrate
 from tools.dem_utils import ELEVATION_SOURCE, enrich_segments_with_dem, haversine_m
+from tools.osm_routes_catalog import EXTRA_CHINA_OSM_ROUTES, GLOBAL_OSM_ROUTES
 
 OSM_CREDIT = "© OpenStreetMap 贡献者，依据 ODbL 1.0 协议开放共享（https://www.openstreetmap.org/copyright）。"
+OSM_TRACE_CREDIT = "© OpenStreetMap 公开 GPS 轨迹贡献者（https://www.openstreetmap.org/traces，ODbL 1.0）。"
 OVERPASS_URLS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -948,7 +950,76 @@ def parse_local_gpx_segments(gpx_path: Path) -> list[list[list[float]]]:
     return segs
 
 
+def query_osm_public_traces(item: dict) -> list[list[list[float]]]:
+    """Fetch genuine community-recorded public GPS traces directly from OpenStreetMap /traces API."""
+    import xml.etree.ElementTree as ET
+    cache_path = DATA / "osm-traces-cache.json"
+    cached: dict[str, list] = {}
+    if cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        except Exception:
+            cached = {}
+
+    pid = item["public_id"]
+    if pid not in cached:
+        s, w, n, e = item["osm_traces_bbox"]
+        url = f"https://api.openstreetmap.org/api/0.6/trackpoints?bbox={w},{s},{e},{n}&page=0"
+        print(f"Fetching OSM public GPS traces (/traces) for {pid}: {url}")
+        req = urllib.request.Request(url, headers={"User-Agent": "WalkEarth-OSM-Traces/2.2 (https://yueyaogu.top/walkearth)"})
+        raw_segs: list[list[list[float]]] = []
+        for attempt in range(4):
+            try:
+                xml_bytes = urllib.request.urlopen(req, timeout=30).read()
+                root = ET.fromstring(xml_bytes)
+                for seg_el in root.iter():
+                    if not seg_el.tag.lower().endswith("trkseg"):
+                        continue
+                    pts: list[list[float]] = []
+                    for pt in seg_el:
+                        if not pt.tag.lower().endswith("trkpt"):
+                            continue
+                        lat = round(float(pt.attrib["lat"]), 6)
+                        lon = round(float(pt.attrib["lon"]), 6)
+                        # Drop GPS teleportation spikes (> 1.5 km single jump)
+                        if pts and haversine_m(pts[-1], [lon, lat]) > 1500:
+                            if len(pts) >= 8:
+                                raw_segs.append(pts)
+                            pts = [[lon, lat]]
+                        else:
+                            pts.append([lon, lat])
+                    if len(pts) >= 8:
+                        raw_segs.append(pts)
+                break
+            except Exception as exc:
+                print(f"  OSM traces retry {attempt + 1}: {exc}")
+                time.sleep(2 * (attempt + 1))
+
+        # Keep cleanest hiking segments (between 0.5 km and 35 km, prefer richest GPS recording)
+        valid = [seg for seg in raw_segs if 500 <= seg_length_m(seg) <= 35000]
+        valid.sort(key=lambda seg: (seg_length_m(seg), len(seg)), reverse=True)
+        chosen = valid[:3] or sorted(raw_segs, key=len, reverse=True)[:2]
+        # Downsample if overly dense (1Hz GPS traces)
+        out_segs = []
+        for seg in chosen:
+            if len(seg) > 600:
+                stride = math.ceil(len(seg) / 450)
+                ds = seg[::stride]
+                if ds[-1] != seg[-1]:
+                    ds.append(seg[-1])
+                out_segs.append(ds)
+            else:
+                out_segs.append(seg)
+        cached[pid] = out_segs
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(cached, ensure_ascii=False), encoding="utf-8")
+        time.sleep(1.0)
+
+    return cached.get(pid, [])
+
+
 def main():
+    all_items = [*CURATED_OSM_ROUTES, *EXTRA_CHINA_OSM_ROUTES, *GLOBAL_OSM_ROUTES]
     from_local = "--from-local" in sys.argv
     track_dir = ROOT / "assets" / "tracks" / "osm"
     track_dir.mkdir(parents=True, exist_ok=True)
@@ -960,21 +1031,27 @@ def main():
         local_catalog = {row["id"]: row for row in json.loads(cat_path.read_text(encoding="utf-8"))}
         relations = {}
     else:
-        rel_ids = [item["osm_relation"] for item in CURATED_OSM_ROUTES if "osm_relation" in item]
+        rel_ids = [item["osm_relation"] for item in all_items if "osm_relation" in item]
         relations = query_overpass_relations(rel_ids)
 
     catalog_rows = []
 
     with psycopg.connect(DATABASE_URL, row_factory=dict_row, autocommit=True) as conn:
         migrate(conn)
-        for item in CURATED_OSM_ROUTES:
+        conn.execute("""
+            UPDATE wg_route
+            SET source_route_id = 'bbox-' || public_id
+            WHERE source = 'osm' AND source_route_id LIKE 'way-%'
+        """)
+        for item in all_items:
             public_id = item["public_id"]
             country_code = item.get("country_code", "CN")
             country = item.get("country", "中国")
             admin_region = item["admin_region"]
             city = item["city"]
             location = f"{country} · {admin_region} · {city}"
-            credit = f"{OSM_CREDIT} 海拔由 {ELEVATION_SOURCE} 采样估算。"
+            base_credit = OSM_TRACE_CREDIT if "osm_traces_bbox" in item else OSM_CREDIT
+            credit = f"{base_credit} 海拔由 {ELEVATION_SOURCE} 采样估算。"
 
             if from_local:
                 row_meta = local_catalog.get(public_id)
@@ -1005,13 +1082,21 @@ def main():
                     raw_segs = stitch_osm_ways(rel)
                     source_url = f"https://www.openstreetmap.org/relation/{rid}"
                     source_route_id = str(rid)
+                elif "osm_traces_bbox" in item:
+                    raw_segs = query_osm_public_traces(item)
+                    if not raw_segs:
+                        print(f"SKIP {public_id}: no OSM public GPS traces in bbox")
+                        continue
+                    s, w, n, e = item["osm_traces_bbox"]
+                    source_url = f"https://www.openstreetmap.org/traces#map=13/{(s + n) / 2:.4f}/{(w + e) / 2:.4f}"
+                    source_route_id = f"trace-{public_id}"
                 else:
                     raw_segs, primary_way_id = query_overpass_bbox_ways(item)
                     if not raw_segs:
                         print(f"SKIP {public_id}: no OSM ways in bbox")
                         continue
                     source_url = f"https://www.openstreetmap.org/way/{primary_way_id}" if primary_way_id else "https://www.openstreetmap.org/"
-                    source_route_id = f"way-{primary_way_id or public_id}"
+                    source_route_id = f"bbox-{public_id}"
 
                 segs_3d, metrics = enrich_segments_with_dem(raw_segs)
                 # Normalize summit->base OSM mountain climbs into natural trailhead->summit uphill direction
@@ -1082,8 +1167,9 @@ def main():
                         distance_km, gain_m, duration_h, elevation_source, published, updated_at
                     )
                     VALUES (%s, 'osm', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, true, now())
-                    ON CONFLICT (source, source_route_id) DO UPDATE SET
-                        public_id = excluded.public_id, name = excluded.name,
+                    ON CONFLICT (public_id) DO UPDATE SET
+                        source = excluded.source, source_route_id = excluded.source_route_id,
+                        name = excluded.name,
                         country_code = excluded.country_code, country = excluded.country,
                         admin_region = excluded.admin_region, city = excluded.city,
                         difficulty = excluded.difficulty, search_text = excluded.search_text,

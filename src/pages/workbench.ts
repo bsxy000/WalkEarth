@@ -230,6 +230,7 @@ export function renderWorkbenchPage(params: Record<string, string> = {}): () => 
       .filter(r => geo.normalizeSegments(r.segments || r.points).length > 0)
       .map(r => ({
         id: r.id,
+        countryCode: r.catalogRoute?.countryCode,
         segments: geo.normalizeSegments(r.segments || r.points),
         color: diffColor[r.difficulty] || '#6d5ce3',
         width: list.length > 5 ? 4 : 6,
@@ -255,29 +256,36 @@ export function renderWorkbenchPage(params: Record<string, string> = {}): () => 
   };
 
   const publicGroups = () => {
-    const byKey = new Map<string, { region: string; title: string; items: RouteSummary[]; defaultOpen: boolean }>();
+    const byKey = new Map<string, { countryCode: string; region: string; title: string; items: RouteSummary[]; defaultOpen: boolean }>();
     for (const r of allRoutes) {
       const reg = r.adminRegion || r.province || '其他';
       if (r.source === 'afcd' && reg === '香港') {
         const sub = r.city || '香港';
-        const key = `香港::${sub}`;
-        if (!byKey.has(key)) byKey.set(key, { region: '香港', title: `中国 · 香港 · ${sub}`, items: [], defaultOpen: false });
+        const key = `CN::香港::${sub}`;
+        if (!byKey.has(key)) byKey.set(key, { countryCode: 'CN', region: '香港', title: `中国 · 香港 · ${sub}`, items: [], defaultOpen: false });
         byKey.get(key)!.items.push(r);
       } else {
-        const key = `${r.country}::${reg}`;
+        const key = `${r.countryCode}::${reg}`;
         if (!byKey.has(key)) {
           byKey.set(key, {
+            countryCode: r.countryCode || 'CN',
             region: reg,
             title: `${r.country} · ${reg}`,
             items: [],
-            defaultOpen: ['北京', '浙江', '四川', '云南'].includes(reg),
+            defaultOpen: ['北京', '浙江', '四川', '云南'].includes(reg) || r.countryCode !== 'CN',
           });
         }
         byKey.get(key)!.items.push(r);
       }
     }
     return Array.from(byKey.entries())
-      .sort((a, b) => compareRegions(a[1].region, b[1].region) || a[1].title.localeCompare(b[1].title, 'zh-CN'))
+      .sort((a, b) => {
+        const aCn = a[1].countryCode === 'CN' ? 0 : 1;
+        const bCn = b[1].countryCode === 'CN' ? 0 : 1;
+        if (aCn !== bCn) return aCn - bCn;
+        if (aCn === 0) return compareRegions(a[1].region, b[1].region) || a[1].title.localeCompare(b[1].title, 'zh-CN');
+        return a[1].title.localeCompare(b[1].title, 'zh-CN');
+      })
       .map(([key, g]) => ({ key, title: g.title, items: g.items, defaultOpen: g.defaultOpen }));
   };
 

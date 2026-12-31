@@ -74,9 +74,10 @@ import json, sys
 h = json.load(sys.stdin)
 assert h["status"] == "ok", h
 assert h["sources"].get("afcd", 0) >= 157, h
-assert h["sources"].get("osm", 0) >= 45, h
-assert h.get("regionCount", 0) >= 34, h
-print("HEALTHZ OK:", h["sources"], "regions:", h.get("regionCount"))
+assert h["sources"].get("osm", 0) >= 110, h
+assert h.get("countryCount", 0) >= 8, h
+assert h.get("regionCount", 0) >= 45, h
+print("HEALTHZ OK:", h["sources"], "countries:", h.get("countryCount"), "regions:", h.get("regionCount"))
 '
 
 curl -fsS "http://127.0.0.1:8011/api/v1/routes/wugongshan" | "$API_DIR/.venv/bin/python" -c '

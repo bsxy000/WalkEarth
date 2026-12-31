@@ -406,7 +406,9 @@ function mountDetail(r: RouteSummary | null): () => void {
           <div class="panel-body">
             <div class="eyebrow">DATA &amp; LICENSE</div>
             <h3 class="h3" style="margin:4px 0 8px">坐标与数据来源</h3>
-            <p class="tiny muted" style="line-height:1.7;margin:0">原始轨迹以 <b>WGS-84</b> 存储，叠加底图前转换为 <b>GCJ-02</b>。导出 GPX / KML / GeoJSON 保持 WGS-84。</p>
+            <p class="tiny muted" style="line-height:1.7;margin:0">${r.countryCode === 'CN'
+              ? '原始轨迹以 <b>WGS-84</b> 存储，国内底图叠加前自动转换 <b>GCJ-02</b>，全球地形图直接使用 WGS-84。导出 GPX / KML / GeoJSON 保持 WGS-84。'
+              : '海外轨迹原生采用国际标准 <b>WGS-84</b> 存储，全球地形/等高线底图直接无偏移叠加。导出 GPX / KML / GeoJSON 保持 WGS-84。'}</p>
             ${r.elevationSource ? `<p class="tiny muted" style="margin:6px 0 0;line-height:1.7">海拔来源：<b>${util.esc(r.elevationSource)}</b>。</p>` : ''}
             ${r.credit ? `<p class="tiny" style="margin:8px 0 0;line-height:1.7">${util.esc(r.credit)}${safeSourceUrl ? ` · <a href="${util.esc(safeSourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--green-700);text-decoration:underline">原始来源</a>` : ''}</p>` : ''}
           </div>
@@ -422,7 +424,7 @@ function mountDetail(r: RouteSummary | null): () => void {
   });
 
   const map: MapController | null = mapEngine.create(util.$('#detailMap'), { center: [pts[0][0], pts[0][1]], zoom: 12 });
-  map?.setTracks([{ segments: segs, surfaces: r.surfaces, width: 6 }]);
+  map?.setTracks([{ id: r.id, countryCode: r.countryCode, segments: segs, surfaces: r.surfaces, width: 6 }]);
   map?.focus(segs);
 
   const elevApi = hasElevation
@@ -468,25 +470,33 @@ function mountDetail(r: RouteSummary | null): () => void {
     setTimeout(() => { location.hash = '#/my-tracks'; }, 450);
   });
   util.$('#btnNavigate')?.addEventListener('click', () => {
-    const startCoordStr = `${gcjStart[1].toFixed(6)}, ${gcjStart[0].toFixed(6)}`;
-    const amapUrl = `https://uri.amap.com/marker?position=${gcjStart[0].toFixed(6)},${gcjStart[1].toFixed(6)}&name=${encodeURIComponent(r.start || r.name)}`;
-    const tmapUrl = `https://map.qq.com/?c=${gcjStart[1].toFixed(6)},${gcjStart[0].toFixed(6)}&z=15`;
+    const isOverseas = r.countryCode !== 'CN';
+    const dispStart = isOverseas ? pts[0] : gcjStart;
+    const dispEnd = isOverseas ? pts[pts.length - 1] : gcjEnd;
+    const crsLabel = isOverseas ? 'WGS-84' : 'GCJ-02';
+    const startCoordStr = `${dispStart[1].toFixed(6)}, ${dispStart[0].toFixed(6)}`;
+    const primaryUrl = isOverseas
+      ? `https://www.google.com/maps/dir/?api=1&destination=${pts[0][1].toFixed(6)},${pts[0][0].toFixed(6)}`
+      : `https://map.qq.com/?c=${gcjStart[1].toFixed(6)},${gcjStart[0].toFixed(6)}&z=15`;
+    const secondaryUrl = isOverseas
+      ? `https://www.openstreetmap.org/?mlat=${pts[0][1].toFixed(6)}&mlon=${pts[0][0].toFixed(6)}#map=14/${pts[0][1].toFixed(6)}/${pts[0][0].toFixed(6)}`
+      : `https://uri.amap.com/marker?position=${gcjStart[0].toFixed(6)},${gcjStart[1].toFixed(6)}&name=${encodeURIComponent(r.start || r.name)}`;
     modal({
       title: '起点导航与坐标',
       body: `<div class="section-text" style="font-size:13px">
-        <p>该轨迹包含 <b class="mono-num">${pts.length}</b> 个航点。以下坐标已转为 <b>GCJ-02</b>，可直接唤起高德或腾讯地图导航至起点。</p>
+        <p>该轨迹包含 <b class="mono-num">${pts.length}</b> 个航点。以下为 <b>${crsLabel}</b> 坐标，可直接唤起地图导航至起点。</p>
         <div class="stat-grid" style="margin-top:12px">
-          <div class="stat-cell"><div class="stat-label">${util.esc(r.start ? '起点 · ' + r.start : '起点 · GCJ-02')}</div><div class="tiny mono-num" style="font-weight:700;margin-top:3px">${startCoordStr}</div></div>
-          <div class="stat-cell"><div class="stat-label">${util.esc(r.end ? '终点 · ' + r.end : '终点 · GCJ-02')}</div><div class="tiny mono-num" style="font-weight:700;margin-top:3px">${gcjEnd[1].toFixed(6)}, ${gcjEnd[0].toFixed(6)}</div></div>
+          <div class="stat-cell"><div class="stat-label">${util.esc(r.start ? '起点 · ' + r.start : '起点 · ' + crsLabel)}</div><div class="tiny mono-num" style="font-weight:700;margin-top:3px">${startCoordStr}</div></div>
+          <div class="stat-cell"><div class="stat-label">${util.esc(r.end ? '终点 · ' + r.end : '终点 · ' + crsLabel)}</div><div class="tiny mono-num" style="font-weight:700;margin-top:3px">${dispEnd[1].toFixed(6)}, ${dispEnd[0].toFixed(6)}</div></div>
         </div>
-        <div style="margin-top:12px"><button class="btn btn-soft btn-sm" type="button" id="copyStartCoord">复制起点坐标 (GCJ-02)</button></div>
+        <div style="margin-top:12px"><button class="btn btn-soft btn-sm" type="button" id="copyStartCoord">复制起点坐标 (${crsLabel})</button></div>
       </div>`,
       foot: `<button class="btn btn-ghost" type="button" data-close>关闭</button>
-        <a class="btn btn-ghost" target="_blank" rel="noopener noreferrer" href="${util.esc(amapUrl)}">打开高德地图</a>
-        <a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="${util.esc(tmapUrl)}">打开腾讯地图</a>`,
+        <a class="btn btn-ghost" target="_blank" rel="noopener noreferrer" href="${util.esc(secondaryUrl)}">${isOverseas ? '打开 OpenStreetMap' : '打开高德地图'}</a>
+        <a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="${util.esc(primaryUrl)}">${isOverseas ? '打开 Google Maps' : '打开腾讯地图'}</a>`,
       onMount(root) {
         util.$('#copyStartCoord', root)?.addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(startCoordStr); toast('已复制起点 GCJ-02 坐标'); }
+          try { await navigator.clipboard.writeText(startCoordStr); toast(`已复制起点 ${crsLabel} 坐标`); }
           catch { toast('复制失败，请手动复制'); }
         });
       },

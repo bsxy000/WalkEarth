@@ -11,8 +11,12 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "typescript": "^5.8.0",
     "vite": "^6.2.0",
     "vitest": "^3.1.0"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
   }
 }

@@ -56,8 +56,8 @@ const diffLabel: Record<DifficultyLevel, string> = { easy: '轻松', moderate: '
 const diffColor: Record<DifficultyLevel, string> = { easy: '#278468', moderate: '#2f6fd6', hard: '#cf463d', unknown: '#66756e' };
 const sourceColor: Record<string, string> = { afcd: '#1a6953', osm: '#2f6fd6', demo: '#d96b27' };
 
-const PAGE_LIMIT = 40;
-const MAP_SHOW_MAX = 34;
+const PAGE_LIMIT = 48;
+const MAP_SHOW_MAX = 48;
 
 export function renderSearchPage(params: Record<string, string> = {}): () => void {
   const app = util.$('#app')!;
@@ -275,7 +275,8 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
       const segs = routeRepo.displaySegments(r);
       return {
         id: r.id,
-        label: active ? r.name : r.adminRegion,
+        label: active ? r.name : (r.countryCode === 'CN' ? r.adminRegion : `${r.country}·${r.adminRegion}`),
+        countryCode: r.countryCode,
         segments: segs,
         color: active ? '#0c3127' : trackColor(r),
         width: active ? 9 : (state.selectedId ? 4 : 5),
@@ -311,6 +312,10 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
       const scope = state.city ? `${state.region} · ${state.city}` : state.region;
       countEl.innerHTML = `${util.esc(scope)} <span class="count mono-num">${currentTotal}</span> 条 <button class="map-pill-clear" type="button" id="pillClearRegion">全部地区</button>`;
       util.$('#pillClearRegion')?.addEventListener('click', () => { state.region = ''; state.city = ''; void runQuery(); });
+    } else if (state.country) {
+      const cName = latestCountries.find(c => c.code === state.country || c.name === state.country)?.name || state.country;
+      countEl.innerHTML = `${util.esc(cName)} <span class="count mono-num">${currentTotal}</span> 条 <button class="map-pill-clear" type="button" id="pillClearCountry">全部国家</button>`;
+      util.$('#pillClearCountry')?.addEventListener('click', () => { state.country = ''; state.region = ''; state.city = ''; void runQuery(); });
     } else {
       countEl.innerHTML = `地图展示 <span class="count mono-num">${Math.min(currentList.length, MAP_SHOW_MAX)}</span> / <span class="mono-num">${currentTotal}</span> 条`;
     }
@@ -350,7 +355,7 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
         </div>
         <div class="route-loc">${icon('pin', 12)} <span>${util.esc(r.location)}</span>${r.distanceFromPointKm != null ? ` · <b class="mono-num">距 ${r.distanceFromPointKm} km</b>` : ''}</div>
         <div class="route-meta-line">
-          <span class="region-tag">${util.esc(r.adminRegion)}</span>
+          <span class="region-tag">${util.esc(r.countryCode === 'CN' ? r.adminRegion : `${r.country} · ${r.adminRegion}`)}</span>
           ${sourceBadge}
           ${r.elevationSource && r.source !== 'demo' ? '<span class="tiny muted">DEM 30m</span>' : ''}
         </div>
@@ -384,11 +389,16 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
     const favSet = new Set(trackStorage.favoriteIds());
     let html = '';
     if (state.region && !state.nearbyMode) {
-      const scopeLabel = state.city ? `${state.country || '中国'} · ${state.region} · ${state.city}` : `${state.country || '中国'} · ${state.region}`;
+      const cName = latestCountries.find(c => c.code === state.country || c.name === state.country)?.name || '中国';
+      const scopeLabel = state.city ? `${cName} · ${state.region} · ${state.city}` : `${cName} · ${state.region}`;
       html += `<div class="list-section-title"><span>${util.esc(scopeLabel)} · 已收录路线</span><span class="mono-num">${currentTotal}</span></div>`;
+    } else if (state.country && !state.nearbyMode) {
+      const cName = latestCountries.find(c => c.code === state.country || c.name === state.country)?.name || state.country;
+      html += `<div class="list-section-title"><span>${util.esc(cName)} · 各地精选路线</span><span class="mono-num">${currentTotal}</span></div>`;
     } else if (state.sort === 'recommend' && !state.nearbyMode && !state.q && !state.source) {
+      const countryCnt = latestCountries.length || 1;
       const regionCnt = latestRegions.length || 34;
-      html += `<div class="list-section-title"><span>全国 ${regionCnt} 省级/同级地区精选均衡推荐</span><span class="mono-num">${currentTotal}</span></div>`;
+      html += `<div class="list-section-title"><span>全球 ${countryCnt} 国 · ${regionCnt} 地区精选均衡推荐</span><span class="mono-num">${currentTotal}</span></div>`;
     }
     html += currentList.map(r => itemHTML(r, favSet)).join('');
 
@@ -526,16 +536,24 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
       }).join('');
     }
 
-    // Any international / non-standard regions dynamically rendered too
+    // Any international / non-standard regions dynamically rendered too, grouped by country!
     const knownCn = new Set(CHINA_MACRO_ZONES.flatMap(z => z.regions));
-    const extras = latestRegions.filter(r => !showCnZones || !knownCn.has(r.region)).sort((a, b) => compareRegions(a.region, b.region));
+    const extras = latestRegions.filter(r => !showCnZones || !knownCn.has(r.region));
     if (extras.length) {
-      zonesHtml += `<div class="atlas-zone atlas-zone-featured">
-        <div class="atlas-zone-head"><strong>${showCnZones ? '海外及其他地区' : '该国家下辖地区'}</strong><span>INTERNATIONAL</span></div>
-        <div class="atlas-zone-grid">${extras.map(r =>
-          `<button type="button" class="atlas-region-pill ${state.region === r.region ? 'active' : ''}" data-atlas-region="${util.esc(r.region)}"><span>${util.esc(r.region)}</span><small class="mono-num">${r.count}</small></button>`
-        ).join('')}</div>
-      </div>`;
+      const byCountry = new Map<string, RegionFacet[]>();
+      for (const r of extras) {
+        const ck = r.country || r.countryCode;
+        if (!byCountry.has(ck)) byCountry.set(ck, []);
+        byCountry.get(ck)!.push(r);
+      }
+      for (const [cName, list] of byCountry.entries()) {
+        zonesHtml += `<div class="atlas-zone ${!showCnZones ? 'atlas-zone-featured' : ''}">
+          <div class="atlas-zone-head"><strong>${util.esc(cName)}</strong><span>${util.esc(list[0].countryCode)} · INTERNATIONAL</span></div>
+          <div class="atlas-zone-grid">${list.map(r =>
+            `<button type="button" class="atlas-region-pill ${state.region === r.region ? 'active' : ''}" data-atlas-region="${util.esc(r.region)}" data-atlas-rcountry="${util.esc(r.countryCode)}"><span>${util.esc(r.region)}</span><small class="mono-num">${r.count}</small></button>`
+          ).join('')}</div>
+        </div>`;
+      }
     }
     zHost.innerHTML = zonesHtml;
 
@@ -564,7 +582,10 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
     }));
     util.$$<HTMLElement>('[data-atlas-region]', zHost).forEach(btn => btn.addEventListener('click', () => {
       const reg = btn.dataset.atlasRegion || '';
+      const rc = btn.dataset.atlasRcountry || '';
       state.region = state.region === reg ? '' : reg;
+      if (state.region && rc) state.country = rc;
+      else if (state.region && !rc && (!state.country || state.country === 'CN')) state.country = 'CN';
       state.city = '';
       state.nearbyMode = null;
       state.viewBounds = null;
@@ -582,15 +603,19 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
     }
   };
 
-  /** 自适应快捷地区/城市条：未选地区时展示热门省级/直辖市/港澳台；选中地区后平滑展开下辖城市/片区 */
+  /** 自适应快捷国家 / 地区 / 城市三级胶囊条 */
   const renderQuickStrip = () => {
     const host = util.$('#cityChipsHost');
     if (!host) return;
     const countByRegion = new Map(latestRegions.map(r => [r.region, r.count]));
 
+    // Level 3: inside an Admin Region -> show secondary cities/sub-districts
     if (state.region) {
       const subCities = latestCities.filter(c => !c.region || c.region === state.region);
-      host.innerHTML = `<button class="chip chip-back" type="button" data-quick-back="1">← 全国</button>` +
+      const backLabel = state.country && state.country !== 'CN'
+        ? `← ${latestCountries.find(c => c.code === state.country)?.name || state.country}`
+        : '← 中国';
+      host.innerHTML = `<button class="chip chip-back" type="button" data-quick-back="1">${util.esc(backLabel)}</button>` +
         `<button class="chip ${!state.city ? 'active' : ''}" type="button" data-quick-city="">全部${util.esc(state.region)} <small class="mono-num" style="opacity:.78">${countByRegion.get(state.region) ?? currentTotal}</small></button>` +
         subCities.map(c => `<button class="chip ${state.city === c.city ? 'active' : ''}" type="button" data-quick-city="${util.esc(c.city)}">${util.esc(c.city)} <small class="mono-num" style="opacity:.72">${c.count}</small></button>`).join('');
 
@@ -610,11 +635,55 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
       return;
     }
 
+    // Level 2: inside a Country -> show its regions
+    if (state.country) {
+      const isCn = state.country === 'CN' || state.country === '中国';
+      const pills = isCn
+        ? QUICK_REGION_BAR.filter(r => (countByRegion.get(r) || 0) > 0)
+        : latestRegions.filter(r => r.countryCode === state.country || r.country === state.country).map(r => r.region);
+      host.innerHTML = `<button class="chip chip-back" type="button" data-quick-global="1">← 全球</button>` +
+        `<button class="chip active" type="button" data-quick-region="">全部${util.esc(isCn ? '中国' : (latestCountries.find(c => c.code === state.country)?.name || state.country))}</button>` +
+        pills.map(reg => `<button class="chip" type="button" data-quick-region="${util.esc(reg)}">${util.esc(reg)}<small class="chip-cnt mono-num">${countByRegion.get(reg) || 0}</small></button>`).join('');
+
+      util.$('[data-quick-global]', host)?.addEventListener('click', () => {
+        state.country = '';
+        state.region = '';
+        state.city = '';
+        state.nearbyMode = null;
+        state.viewBounds = null;
+        void runQuery();
+      });
+      util.$$<HTMLElement>('[data-quick-region]', host).forEach(btn => btn.addEventListener('click', () => {
+        state.region = btn.dataset.quickRegion || '';
+        state.city = '';
+        state.nearbyMode = null;
+        state.viewBounds = null;
+        void runQuery();
+      }));
+      return;
+    }
+
+    // Level 1: Global overview -> show Countries directly (when > 1 country available!)
+    if (latestCountries.length > 1) {
+      host.innerHTML = `<button class="chip active" type="button" data-quick-country="">全部</button>` +
+        latestCountries.map(c =>
+          `<button class="chip" type="button" data-quick-country="${util.esc(c.code)}">${util.esc(c.name)}<small class="chip-cnt mono-num">${c.count}</small></button>`
+        ).join('');
+      util.$$<HTMLElement>('[data-quick-country]', host).forEach(btn => btn.addEventListener('click', () => {
+        state.country = btn.dataset.quickCountry || '';
+        state.region = '';
+        state.city = '';
+        state.nearbyMode = null;
+        state.viewBounds = null;
+        void runQuery();
+      }));
+      return;
+    }
+
     const available = QUICK_REGION_BAR.filter(r => (countByRegion.get(r) || 0) > 0);
     const pills = available.length ? available : latestRegions.slice(0, 10).map(r => r.region);
-    host.innerHTML = `<button class="chip ${!state.region ? 'active' : ''}" type="button" data-quick-region="">全部</button>` +
-      pills.map(reg => `<button class="chip ${state.region === reg ? 'active' : ''}" type="button" data-quick-region="${util.esc(reg)}">${util.esc(reg)}<small class="chip-cnt mono-num">${countByRegion.get(reg) || 0}</small></button>`).join('');
-
+    host.innerHTML = `<button class="chip active" type="button" data-quick-region="">全部</button>` +
+      pills.map(reg => `<button class="chip" type="button" data-quick-region="${util.esc(reg)}">${util.esc(reg)}<small class="chip-cnt mono-num">${countByRegion.get(reg) || 0}</small></button>`).join('');
     util.$$<HTMLElement>('[data-quick-region]', host).forEach(btn => btn.addEventListener('click', () => {
       state.region = btn.dataset.quickRegion || '';
       state.city = '';
@@ -673,11 +742,21 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
       let radius = state.nearbyMode.radiusKm;
       let items = await routeRepo.nearby(state.nearbyMode.lng, state.nearbyMode.lat, radius, 20);
       if (destroyed || seq !== querySeq) return;
-      if (!items.length && radius < 350) {
-        radius = 350;
+      if (!items.length && radius < 400) {
+        radius = 400;
         items = await routeRepo.nearby(state.nearbyMode.lng, state.nearbyMode.lat, radius, 20);
         if (destroyed || seq !== querySeq) return;
         if (items.length && state.nearbyMode) state.nearbyMode.radiusKm = radius;
+      }
+      // If user's GPS/proxy has zero trails within 400km, gracefully fall back to active map center / GBA
+      if (!items.length && state.nearbyMode && state.nearbyMode.label === '我的位置') {
+        const b = map?.getViewBoundsWgs();
+        const fbLng = b && (b[2] - b[0]) < 8 ? (b[0] + b[2]) / 2 : 114.1975;
+        const fbLat = b && (b[3] - b[1]) < 8 ? (b[1] + b[3]) / 2 : 22.2577;
+        state.nearbyMode = { lng: fbLng, lat: fbLat, label: '热门步道区', radiusKm: 30 };
+        items = await routeRepo.nearby(fbLng, fbLat, 30, 20);
+        if (destroyed || seq !== querySeq) return;
+        toast('当前定位 400 km 内暂无已收录路线，已为您切换至热门步道区');
       }
       currentList = items;
       currentTotal = items.length;
@@ -821,16 +900,7 @@ export function renderSearchPage(params: Record<string, string> = {}): () => voi
     };
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        pos => {
-          const { longitude: lng, latitude: lat } = pos.coords;
-          const inRegion = lng >= 72 && lng <= 138 && lat >= 15 && lat <= 55;
-          if (!inRegion) {
-            toast('当前定位位于海外，已改按热门步道区检索附近路线');
-            fallbackToMapCenter();
-            return;
-          }
-          usePoint(lng, lat, '我的位置', 30);
-        },
+        pos => usePoint(pos.coords.longitude, pos.coords.latitude, '我的位置', 30),
         () => fallbackToMapCenter(),
         { timeout: 3500, maximumAge: 60000 }
       );

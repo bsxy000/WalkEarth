@@ -161,6 +161,7 @@ export interface SavedTrack {
 export interface MapTrackInput {
   id?: string;
   label?: string;
+  countryCode?: string;
   segments?: TrackSegment[];
   points?: TrackPoint[];
   surfaces?: SurfaceSegment[] | null;
@@ -179,6 +180,8 @@ export interface MapOptions {
   onViewChange?: (bbox: BBox) => void;
 }
 
+export type BasemapMode = 'auto' | 'tencent' | 'topo' | 'contour';
+
 export interface MapController {
   clear(): void;
   setTracks(tracks: MapTrackInput[]): void;
@@ -190,6 +193,9 @@ export interface MapController {
   clearHighlight(): void;
   getViewBoundsWgs(): BBox | null;
   isRealMap(): boolean;
+  setBasemap?(mode: BasemapMode): void;
+  getBasemapMode?(): BasemapMode;
+  getActiveEngineName?(): string;
   destroy(): void;
 }
 

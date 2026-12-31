@@ -93,6 +93,7 @@ async function init(): Promise<void> {
   util.$('#btnAvatar')?.addEventListener('click', async () => {
     const engine = await routeRepo.detectEngine();
     const counts = routeRepo.sourceCounts;
+    const coverage = routeRepo.coverageStats;
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     const afcd = counts.afcd || 0;
     const osm = counts.osm || 0;
@@ -101,14 +102,14 @@ async function init(): Promise<void> {
     modal({
       title: '关于 · 行迹 WalkEarth',
       body: `<div class="section-text" style="font-size:13.5px">
-        <p>面向中文徒步用户的地图与轨迹工具——以当代测绘志的清晰秩序，将发现路线、空间检索、工作台叠图、个人轨迹与行程故事汇于一处。</p>
+        <p>面向中文徒步用户的全球地图与轨迹工具——国内采用腾讯地图，海外与地形视角自动切入全球 WGS-84 地形/等高线底图。</p>
         <div class="stat-grid" style="margin-top:14px">
           <div class="stat-cell"><div class="stat-label">检索引擎</div><div style="font-weight:740;font-size:13px;margin-top:4px;color:var(--green-700)">${engine === 'postgis' ? 'PostGIS 空间索引' : '离线静态目录'}</div></div>
           <div class="stat-cell"><div class="stat-label">已收录路线</div><div class="stat-value mono-num" style="font-size:17px">${total || '—'}<small>（${afcd} 官 · ${osm} OSM）</small></div></div>
-          <div class="stat-cell"><div class="stat-label">覆盖范围</div><div style="font-weight:740;font-size:12.5px;margin-top:4px">中国全境 34 省级地区</div></div>
+          <div class="stat-cell"><div class="stat-label">全球覆盖</div><div style="font-weight:740;font-size:12.5px;margin-top:4px">${coverage.countries} 国 · ${coverage.regions} 地区</div></div>
           <div class="stat-cell"><div class="stat-label">个人轨迹 / 收藏</div><div class="stat-value mono-num" style="font-size:17px">${mine} <small>/ ${favs} · ${trackStorage.backendName === 'indexeddb' ? 'IDB' : 'LS'}</small></div></div>
         </div>
-        <p class="tiny muted" style="margin-top:14px">香港公开步道源自渔农自然护理署（CSDI），内地实测路线源自 OpenStreetMap（ODbL 1.0），海拔剖面基于 AWS Terrarium 30m DEM 地形模型估算；模拟示例路线显式标注「非实测」。个人轨迹仅存本机 IndexedDB。</p>
+        <p class="tiny muted" style="margin-top:14px">香港公开步道源自渔农自然护理署（CSDI），内地与海外实测路线源自 OpenStreetMap 及其公开 GPS 轨迹社区（ODbL 1.0），海拔剖面基于 AWS Terrarium 30m DEM 地形模型估算；个人轨迹仅存本机 IndexedDB。</p>
       </div>`,
       foot: `<button class="btn btn-primary" type="button" data-close>知道了</button>`,
     });

@@ -130,12 +130,19 @@ class RouteRepository {
   private trackJobs = new Map<string, Promise<RouteSummary>>();
   private apiSourceCounts: Record<string, number> = {};
 
+  private apiCountryCount = 1;
+  private apiRegionCount = 34;
+
   get activeEngine(): 'postgis' | 'static' | 'unknown' {
     return this.engine;
   }
 
   get sourceCounts(): Record<string, number> {
     return { ...this.apiSourceCounts };
+  }
+
+  get coverageStats(): { countries: number; regions: number } {
+    return { countries: this.apiCountryCount, regions: this.apiRegionCount };
   }
 
   async detectEngine(): Promise<'postgis' | 'static'> {
@@ -150,6 +157,8 @@ class RouteRepository {
             if (body && body.status === 'ok') {
               this.engine = 'postgis';
               this.apiSourceCounts = body.sources || {};
+              if (body.countryCount) this.apiCountryCount = body.countryCount;
+              if (body.regionCount) this.apiRegionCount = body.regionCount;
               return 'postgis';
             }
           }
@@ -423,7 +432,7 @@ class RouteRepository {
       if (q.sort) sp.set('sort', q.sort);
       sp.set('include_preview', 'true');
       const needClientFilter = Boolean(q.favoritesOnly || (q.surfaces && q.surfaces.length));
-      sp.set('limit', String(needClientFilter ? 250 : (q.limit ?? 60)));
+      sp.set('limit', String(needClientFilter ? 500 : (q.limit ?? 60)));
       sp.set('offset', String(needClientFilter ? 0 : (q.offset ?? 0)));
 
       try {
@@ -442,6 +451,8 @@ class RouteRepository {
             total = items.length;
           }
           if (data.facets?.sources) this.apiSourceCounts = data.facets.sources;
+          if (data.facets?.countries?.length) this.apiCountryCount = data.facets.countries.length;
+          if (data.facets?.regions?.length) this.apiRegionCount = data.facets.regions.length;
           return {
             items,
             total,
@@ -559,6 +570,8 @@ class RouteRepository {
       .sort((a, b) => b.count - a.count);
     const regions = Array.from(regionMap.values()).sort((a, b) => b.count - a.count || a.region.localeCompare(b.region, 'zh-CN'));
     const cities = Array.from(cityMap.values()).sort((a, b) => b.count - a.count || a.city.localeCompare(b.city, 'zh-CN'));
+    this.apiCountryCount = countries.length;
+    this.apiRegionCount = regions.length;
 
     return {
       items: pageItems,
@@ -602,7 +615,7 @@ class RouteRepository {
   /** 全量摘要目录（供工作台与行程故事页使用） */
   async getAllRoutes(): Promise<RouteSummary[]> {
     if (this.fullCatalogCache) return this.fullCatalogCache;
-    const res = await this.queryRoutes({ limit: 250, offset: 0, sort: 'recommend' });
+    const res = await this.queryRoutes({ limit: 500, offset: 0, sort: 'recommend' });
     this.fullCatalogCache = res.items;
     return res.items;
   }
