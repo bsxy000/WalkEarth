@@ -13,6 +13,7 @@ Outputs (all under backend/.data/deploy-bundle/, gitignored):
   4. index.html & assets/       -> Unfolded web files (for quick inspection)
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -77,11 +78,13 @@ def build_api_tarball(dest_path: Path):
 
 
 def main():
+    keep_server_key = "--keep-server-key" in sys.argv
     key = os.environ.get("TMAP_KEY", "").strip()
-    if not key or not key.isascii() or "Key" in key and len(key) < 20:
+    if not keep_server_key and (not key or not key.isascii() or ("Key" in key and len(key) < 20)):
         raise SystemExit(
-            "请先通过环境变量提供真实的生产 Key（形如 XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX），不要使用中文占位符。\n"
-            '  PowerShell 示例：$env:TMAP_KEY="你的真实生产Key"; python tools/build-deploy.py'
+            "请先通过环境变量提供真实的生产 Key（形如 XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX），或传入 --keep-server-key 自动沿用服务器现有线上 Key。\n"
+            '  PowerShell 示例：$env:TMAP_KEY="你的真实生产Key"; python tools/build-deploy.py\n'
+            "  或自动继承线上 Key：python tools/build-deploy.py --keep-server-key"
         )
 
     if "--skip-build" not in sys.argv:
@@ -96,11 +99,12 @@ def main():
         raise SystemExit("缺少 dist/index.html 或 dist/assets/，请先执行 npm run build")
 
     html = src_index.read_text(encoding="utf-8")
-    query = urlencode({"v": "1.exp", "key": key}).replace("&", "&amp;")
     target = 'src="https://map.qq.com/api/gljs?v=1.exp"'
     if target not in html:
         raise SystemExit("dist/index.html 中未找到标准的腾讯地图 SDK 占位标签")
-    html = html.replace(target, f'src="https://map.qq.com/api/gljs?{query}"', 1)
+    if key and not keep_server_key:
+        query = urlencode({"v": "1.exp", "key": key}).replace("&", "&amp;")
+        html = html.replace(target, f'src="https://map.qq.com/api/gljs?{query}"', 1)
 
     if OUT.exists():
         shutil.rmtree(OUT)
@@ -108,13 +112,13 @@ def main():
     (OUT / "index.html").write_text(html, encoding="utf-8")
     shutil.copytree(src_assets, OUT / "assets")
 
-    # 1. Build walkearth-web.tar.gz (production frontend with TMAP_KEY)
+    # 1. Build walkearth-web.tar.gz (production frontend; carries TMAP_KEY or inherits server live key)
     web_tar = OUT / "walkearth-web.tar.gz"
     with tarfile.open(web_tar, "w:gz", compresslevel=6) as tf:
         tf.add(OUT / "index.html", arcname="index.html", filter=tar_filter_unix)
         add_path_filtered(tf, OUT / "assets", "assets")
 
-    # 2. Build walkearth-api.tar.gz (PostGIS v2 backend + DEM/OSM routes + migrations)
+    # 2. Build walkearth-api.tar.gz (PostGIS v2/v3 backend + DEM/OSM routes + migrations)
     api_tar = OUT / "walkearth-api.tar.gz"
     build_api_tarball(api_tar)
 
@@ -124,12 +128,21 @@ def main():
         script_text = upgrade_src.read_text(encoding="utf-8").replace("\r\n", "\n")
         (OUT / "upgrade-vps-phase2.sh").write_bytes(script_text.encode("utf-8"))
 
+    osm_count = 0
+    osm_cat = ROOT / "assets" / "tracks" / "osm" / "catalog.json"
+    if osm_cat.is_file():
+        try:
+            osm_count = len(json.loads(osm_cat.read_text(encoding="utf-8")))
+        except Exception:
+            osm_count = 0
+
     web_mb = web_tar.stat().st_size / (1024 * 1024)
     api_mb = api_tar.stat().st_size / (1024 * 1024)
+    key_desc = "保留无 Key 占位，升级脚本自动继承线上现有生产 Key" if keep_server_key else "已注入线上 TMAP_KEY"
     print(f"OK: Netcatty 线上发布包已生成至：\n  {OUT}")
-    print(f"  - walkearth-web.tar.gz    ({web_mb:.2f} MB) -> 前端 Vite 产物（已注入线上 TMAP_KEY）")
-    print(f"  - walkearth-api.tar.gz    ({api_mb:.2f} MB) -> 后端 PostGIS v2 + 157 DEM + 7 OSM 路线")
-    print(f"  - upgrade-vps-phase2.sh   -> VPS 一键平滑升级脚本（含自动备份与自检）")
+    print(f"  - walkearth-web.tar.gz    ({web_mb:.2f} MB) -> 前端 Vite 产物（{key_desc}）")
+    print(f"  - walkearth-api.tar.gz    ({api_mb:.2f} MB) -> 后端 PostGIS + 157 AFCD DEM + {osm_count} 全球/国内 OSM 路线")
+    print(f"  - upgrade-vps-phase2.sh   -> VPS 一键平滑升级脚本（LF 换行，含自动备份、Key 继承与全链路自检）")
 
 
 if __name__ == "__main__":
